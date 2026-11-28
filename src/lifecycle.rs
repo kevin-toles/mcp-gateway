@@ -141,6 +141,14 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 // Already Cold — nothing more to do for this entry.
                 continue;
             }
+            // ETDI BEH-12.06 step 3: a service whose work counters are read from /metrics (stock llama-server).
+            let entry = match entry.activity_metrics_path.as_deref() {
+                Some(path) => {
+                    read_metrics_activity(&registry, &entry, path).await;
+                    registry.get(&entry.name).unwrap_or(entry)
+                }
+                None => entry,
+            };
 
             // RS-5: Hot→Warm check
             if entry.tier == ActivationTier::Hot {
@@ -219,6 +227,36 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The llama-server work counter: `llamacpp:n_decode_total` (grows on every decode step while a request runs) +
+/// `prompt_tokens_total` + `tokens_predicted_total` (grow when one completes). None when none of them is present.
+pub fn llama_work_counter(body: &str) -> Option<f64> {
+    const WORK: [&str; 3] = ["llamacpp:n_decode_total", "llamacpp:prompt_tokens_total", "llamacpp:tokens_predicted_total"];
+    let mut total = None;
+    for line in body.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(name), Some(value)) = (parts.next(), parts.next()) else { continue };
+        if WORK.contains(&name) {
+            if let Ok(v) = value.parse::<f64>() {
+                *total.get_or_insert(0.0) += v;
+            }
+        }
+    }
+    total
+}
+
+/// Read the service's work counter (2 s at most); growth since the previous read is activity. A failed read changes
+/// nothing (ETDI BEH-12.06 step 3).
+async fn read_metrics_activity(registry: &ServiceRegistry, entry: &crate::registry::ServiceEntry, path: &str) {
+    let url = format!("http://127.0.0.1:{}{}", entry.port, path);
+    let Ok(resp) = reqwest::Client::new().get(&url).timeout(Duration::from_secs(2)).send().await else { return };
+    let Ok(body) = resp.text().await else { return };
+    if let Some(work) = llama_work_counter(&body) {
+        if registry.note_metrics_work(&entry.name, work) {
+            tracing::info!(service = %entry.name, work = work, "work counters grew — activity");
         }
     }
 }
@@ -938,6 +976,8 @@ mod tests {
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
             self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         }
     }
 
@@ -1286,6 +1326,102 @@ mod tests {
         assert_eq!(svc.tier, ActivationTier::Hot);
         assert!(svc.self_reports);
         drop(listener);
+    }
+
+    // ETDI BEH-12.06 step 3 (WBS .1597 RED / .1598 GREEN): "a reader of llama-server's `/metrics`" — stock
+    // llama-server cannot carry the middleware, so the shim reads its work counters (n_decode_total grows on every decode
+    // step while a request runs; prompt_tokens_total / tokens_predicted_total when one completes). Growth since the
+    // previous pass is activity; health checks and the shim's own /metrics reads never move them.
+    const LLAMA_METRICS: &str = "# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed.\n\
+# TYPE llamacpp:prompt_tokens_total counter\n\
+llamacpp:prompt_tokens_total 120\n\
+llamacpp:prompt_seconds_total 1.5\n\
+llamacpp:tokens_predicted_total 34\n\
+llamacpp:n_decode_total 40\n\
+llamacpp:requests_processing 0\n";
+
+    #[test]
+    fn test_llama_metrics_work_counter_sums_the_work_counters() {
+        assert_eq!(llama_work_counter(LLAMA_METRICS), Some(194.0));
+        assert_eq!(llama_work_counter("llamacpp:requests_processing 1\n"), None, "no work counter → None");
+        assert_eq!(llama_work_counter("<html>404</html>"), None);
+    }
+
+    /// A one-route HTTP server answering GET /metrics; `grow` adds that much work per answer.
+    async fn metrics_server(grow: f64) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut work = 100.0_f64;
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else { return };
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                work += grow;
+                let body = format!("llamacpp:n_decode_total {work}\nllamacpp:requests_processing 0\n");
+                let _ = s
+                    .write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes())
+                    .await;
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn test_growing_llama_work_counters_are_activity() {
+        let port = metrics_server(5.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-busy", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        let stale = Instant::now() - Duration::from_secs(590);
+        entry.last_request = Some(stale);
+        entry.metrics_work_seen = Some(1.0);                          // the previous pass saw less work
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("llama-busy").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot);
+        assert!(svc.last_request.unwrap() > stale, "work since the last pass is activity");
+        assert!(svc.self_reports, "a service whose work is read from /metrics is not held up by the lsof rule");
+    }
+
+    #[tokio::test]
+    async fn test_unchanged_llama_work_counters_are_not_activity() {
+        let port = metrics_server(0.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-idle", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        entry.last_request = Some(Instant::now() - Duration::from_secs(650));
+        entry.metrics_work_seen = Some(100.0);                        // same work as now: only probes since
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        assert_eq!(registry.get("llama-idle").unwrap().tier, ActivationTier::Cold, "probes alone never keep it up");
+    }
+
+    #[tokio::test]
+    async fn test_the_first_llama_read_is_a_baseline_not_activity() {
+        let port = metrics_server(0.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-new", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        let stale = Instant::now() - Duration::from_secs(100);
+        entry.last_request = Some(stale);
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("llama-new").unwrap();
+        assert_eq!(svc.last_request, Some(stale));
+        assert_eq!(svc.metrics_work_seen, Some(100.0));
     }
 
     // Services that do not self-report keep the rule: an open connection under max_request_secs still blocks demotion.

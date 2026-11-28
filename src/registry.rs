@@ -108,6 +108,11 @@ pub struct ServiceEntry {
     /// platform-lifecycle-client activity middleware), so the idle monitor does not apply the lsof open-connection
     /// rule to it. Cleared when the service goes Cold (stopped): a new process earns it with its first report.
     pub self_reports: bool,
+    /// ETDI BEH-12.06 step 3: path of a llama-server-style Prometheus endpoint whose work counters the idle monitor
+    /// reads as activity (manifest `activity_metrics_path`); None = not read.
+    pub activity_metrics_path: Option<String>,
+    /// The work counter seen on the previous read (None = no read yet; cleared when the service goes Cold).
+    pub metrics_work_seen: Option<f64>,
 }
 
 impl ServiceEntry {
@@ -126,6 +131,7 @@ impl ServiceEntry {
         self.last_transition_at = Some(Instant::now());
         if self.tier == ActivationTier::Cold {
             self.self_reports = false;
+            self.metrics_work_seen = None;
         }
     }
 }
@@ -278,6 +284,22 @@ impl ServiceRegistry {
         if let Some(entry) = self.entries.write().unwrap().get_mut(name) {
             entry.self_reports = true;
         }
+    }
+
+    /// A read of the service's work counter (ETDI BEH-12.06 step 3). Work grown since the previous read is activity;
+    /// the first read, or a smaller value (the process restarted), is only a baseline. A service read this way is a
+    /// self-reporter: its counter, not an open connection, says whether it is working. Returns whether it was activity.
+    pub fn note_metrics_work(&self, name: &str, work: f64) -> bool {
+        let grew = {
+            let mut entries = self.entries.write().unwrap();
+            let Some(entry) = entries.get_mut(name) else { return false };
+            entry.self_reports = true;
+            entry.metrics_work_seen.replace(work).is_some_and(|previous| work > previous)
+        };
+        if grew {
+            self.record_request(name);
+        }
+        grew
     }
 
     /// Record that a monitor pass saw an open inbound connection on `name`.
@@ -478,6 +500,8 @@ mod tests {
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
             self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         }
     }
 

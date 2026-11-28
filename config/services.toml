@@ -89,6 +89,10 @@ warm_idle_secs = 0
 # its /health is the readiness probe (503 while the model loads, 200 when ready).
 # The /ready in src/http_server.cpp belongs to the custom server, which is not run.
 ready_path = "/health"
+# Stock llama-server cannot report its own requests (ETDI BEH-12.06 step 3): the idle monitor reads its work
+# counters (llamacpp:n_decode_total + prompt_tokens_total + tokens_predicted_total; run_native.sh passes --metrics)
+# and counts growth as activity. Health checks and these reads never move them.
+activity_metrics_path = "/metrics"
 spawn = "cd ${POC_ROOT}/inference-service-cpp && ./run_native.sh"
 
 [services.context-management-service]
