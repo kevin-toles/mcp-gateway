@@ -12,11 +12,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         top_k: int = 10,
     ) -> dict:
         """[PENDING] BFS/MMR graph traversal on unified-search-rs Neo4j."""
+        # USS-RS POST /v1/graph/traverse (`GraphTraverseRequest`, graph.rs:87-97) reads start_node_id, max_depth
+        # plus limit; `strategy` has no route field.
         result = await dispatcher.dispatch(TOOL_NAME, {
-            "start_node": start_node,
-            "strategy": strategy,
+            "start_node_id": start_node,
             "max_depth": max_depth,
-            "top_k": top_k,
+            "limit": top_k,
         })
         return sanitizer.sanitize(result.body)
     return uss_graph_traverse

@@ -37,7 +37,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
           mmr_lambda controls relevance vs diversity (0.0=max diversity, 1.0=max relevance).
 
         Args:
-            start_nodes: One or more Neo4j node IDs to start BFS from.
+            start_nodes: Exactly one Neo4j node key to start BFS from (e.g. a chapter_id); USS-RS traverses
+                from a single start node.
             relationship_types: Relationship types to follow (None = all types).
                 Common types: SIMILAR_TO, REQUIRES, RELATED_TO, IMPLEMENTS.
             max_depth: Maximum BFS hops from start nodes (1-10, default 3).
@@ -54,12 +55,17 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             mmr_enabled=mmr_enabled,
             mmr_lambda=mmr_lambda,
         )
+        # USS-RS POST /v1/graph/traverse (`GraphTraverseRequest`, graph.rs:87-97) reads only start_node_id,
+        # relationship_types, max_depth plus limit, from one start node; any other name is a 422 or silently ignored.
+        if len(validated.start_nodes) != 1:
+            raise ValueError(
+                "graph_traverse traverses from exactly one start node (USS-RS /v1/graph/traverse start_node_id); "
+                f"got {len(validated.start_nodes)}"
+            )
         payload: dict = {
-            "start_nodes": validated.start_nodes,
+            "start_node_id": validated.start_nodes[0],
             "max_depth": validated.max_depth,
             "limit": validated.limit,
-            "mmr_enabled": validated.mmr_enabled,
-            "mmr_lambda": validated.mmr_lambda,
         }
         if validated.relationship_types is not None:
             payload["relationship_types"] = validated.relationship_types
