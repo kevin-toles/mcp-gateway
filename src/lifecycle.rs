@@ -155,7 +155,9 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 };
 
                 let effective_hot_timeout = entry.hot_idle_timeout_secs.min(hot_timeout);
-                if idle_secs >= effective_hot_timeout && request_in_flight(&registry, &entry).await {
+                // ETDI BEH-12.06 step 2: a self-reporting service keeps reporting while a request is open, so the
+                // lsof open-connection rule does not apply to it.
+                if idle_secs >= effective_hot_timeout && !entry.self_reports && request_in_flight(&registry, &entry).await {
                     continue;
                 }
                 if idle_secs >= effective_hot_timeout {
@@ -187,7 +189,9 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                     };
 
                     let effective_warm_timeout = current.warm_idle_timeout_secs.min(warm_timeout);
-                    if idle_secs >= effective_warm_timeout && request_in_flight(&registry, &current).await {
+                    if idle_secs >= effective_warm_timeout && !current.self_reports
+                        && request_in_flight(&registry, &current).await
+                    {
                         continue;
                     }
                     if idle_secs >= effective_warm_timeout {
@@ -933,6 +937,7 @@ mod tests {
             in_flight_since: None,
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
+            self_reports: false,
         }
     }
 
@@ -1237,6 +1242,70 @@ mod tests {
         assert!(svc.in_flight_since.is_none());
         assert!(svc.last_request.unwrap() > stale, "idle clock restarts from the end of the request");
         drop(listener);
+    }
+
+    // ETDI BEH-12.06 step 2 (WBS .1593 RED / .1594 GREEN): "The HWC shim … drops the lsof open-connection idle rule for
+    // a service that self-reports; services that do not self-report keep it". A self-reporter re-reports every 30 s
+    // while a request is open and younger than max_request_secs (step 1), so an open connection alone — an idle pooled
+    // one (SCE-12.06.01: "the open connection alone does not keep it up") or a stuck one — is not activity.
+    #[tokio::test]
+    async fn test_a_self_reporting_service_idles_even_with_an_open_connection() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("self-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 0;
+        entry.warm_idle_timeout_secs = 0;
+        entry.max_request_secs = 600;
+        entry.last_request = Some(Instant::now() - Duration::from_secs(1850));
+        entry.self_reports = true;                                   // its last self-report was 1,850 s ago
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("self-svc").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Cold, "the lsof rule no longer holds a self-reporting service up");
+        assert!(svc.in_flight_since.is_none(), "no open-connection clock is kept for a self-reporter");
+    }
+
+    // SC-12.06.01.A: a self-reporting service serving direct requests is not idled — its own reports keep it up.
+    #[tokio::test]
+    async fn test_a_self_reporting_service_with_recent_reports_stays_hot() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("busy-self-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        registry.register(entry);
+        registry.record_self_report("busy-self-svc");               // a report 0 s ago
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("busy-self-svc").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot);
+        assert!(svc.self_reports);
+        drop(listener);
+    }
+
+    // Services that do not self-report keep the rule: an open connection under max_request_secs still blocks demotion.
+    #[tokio::test]
+    async fn test_a_service_that_does_not_self_report_keeps_the_open_connection_rule() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("plain-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 0;
+        entry.warm_idle_timeout_secs = 0;
+        entry.max_request_secs = 600;
+        entry.last_request = Some(Instant::now() - Duration::from_secs(1850));
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("plain-svc").unwrap();
+        assert!(!svc.self_reports);
+        assert_eq!(svc.tier, ActivationTier::Hot, "the lsof rule still protects a non-self-reporter");
     }
 
     // With no open request and none seen before, demotion is unchanged.

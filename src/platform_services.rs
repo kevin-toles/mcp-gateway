@@ -78,6 +78,7 @@ pub fn seed_platform_services(registry: &ServiceRegistry) {
             in_flight_since: None,
             health_kill_grace_secs: svc.health_kill_grace_secs(),
             health_grace_since: None,
+            self_reports: false,
         });
     }
 }
