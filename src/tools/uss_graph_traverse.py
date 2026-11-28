@@ -7,13 +7,12 @@ TOOL_NAME = "uss_graph_traverse"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     async def uss_graph_traverse(
         start_node: str,
-        strategy: str = "bfs",
         max_depth: int = 3,
         top_k: int = 10,
     ) -> dict:
-        """[PENDING] BFS/MMR graph traversal on unified-search-rs Neo4j."""
+        """Breadth-first graph traversal from one start node on unified-search-rs Neo4j (/v1/graph/traverse)."""
         # USS-RS POST /v1/graph/traverse (`GraphTraverseRequest`, graph.rs:87-97) reads start_node_id, max_depth
-        # plus limit; `strategy` has no route field.
+        # plus limit.
         result = await dispatcher.dispatch(TOOL_NAME, {
             "start_node_id": start_node,
             "max_depth": max_depth,

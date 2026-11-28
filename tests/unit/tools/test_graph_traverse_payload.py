@@ -68,3 +68,27 @@ async def test_uss_graph_traverse_sends_start_node_id_and_limit():
     payload = d.dispatch.call_args.args[1]
     assert set(payload) <= ROUTE_FIELDS, f"fields the route does not read: {set(payload) - ROUTE_FIELDS}"
     assert (payload["start_node_id"], payload["max_depth"], payload["limit"]) == (CHAPTER, 2, 5)
+
+
+# FastMCP builds each tool's schema from the handler's signature, so a parameter there is offered to agents. Every
+# offered parameter must reach a field the route reads (`start_nodes`/`start_node` → start_node_id, `top_k` → limit);
+# the route has no MMR or strategy field (graph.rs:87-97), so mmr_enabled, mmr_lambda plus strategy did nothing.
+ADVERTISED_TO_ROUTE = {
+    graph_traverse: {"start_nodes": "start_node_id", "relationship_types": "relationship_types",
+                     "max_depth": "max_depth", "limit": "limit"},
+    uss_graph_traverse: {"start_node": "start_node_id", "max_depth": "max_depth", "top_k": "limit"},
+}
+
+
+@pytest.mark.parametrize("module", list(ADVERTISED_TO_ROUTE), ids=lambda m: m.TOOL_NAME)
+def test_every_advertised_parameter_reaches_a_route_field(module):
+    import inspect
+    params = set(inspect.signature(_handler(module, _dispatcher())).parameters)
+    assert params == set(ADVERTISED_TO_ROUTE[module]), f"offered but not read by the route: {params - set(ADVERTISED_TO_ROUTE[module])}"
+    assert set(ADVERTISED_TO_ROUTE[module].values()) <= ROUTE_FIELDS
+
+
+def test_the_graph_traverse_input_schema_has_no_mmr_fields():
+    from src.models.schemas import GraphTraverseInput, USSGraphTraverseInput
+    assert not {"mmr_enabled", "mmr_lambda"} & set(GraphTraverseInput.model_fields)
+    assert "strategy" not in USSGraphTraverseInput.model_fields

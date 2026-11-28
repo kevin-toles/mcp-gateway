@@ -170,7 +170,7 @@ class HybridSearchInput(BaseModel):
 
 
 class GraphTraverseInput(BaseModel):
-    """Input for graph_traverse tool — BFS + optional MMR graph traversal."""
+    """Input for graph_traverse tool — breadth-first traversal from one start node (USS-RS /v1/graph/traverse)."""
 
     start_nodes: list[str] = Field(
         ...,
@@ -192,16 +192,6 @@ class GraphTraverseInput(BaseModel):
         ge=1,
         le=500,
         description="Maximum number of nodes to return",
-    )
-    mmr_enabled: bool = Field(
-        default=False,
-        description="Enable MMR diversity-aware traversal (true = MMR traversal, false = basic BFS)",
-    )
-    mmr_lambda: float = Field(
-        default=0.5,
-        ge=0.0,
-        le=1.0,
-        description="MMR lambda: 0.0=maximum diversity, 1.0=maximum relevance (only used when mmr_enabled=True)",
     )
 
     @field_validator("start_nodes", mode="before")
@@ -1550,10 +1540,9 @@ class USSGraphQueryInput(BaseModel):
 
 
 class USSGraphTraverseInput(BaseModel):
-    """Input for uss_graph_traverse — BFS or MMR traversal from a starting node."""
+    """Input for uss_graph_traverse — breadth-first traversal from a starting node."""
 
     start_node: str = Field(..., min_length=1)
-    strategy: str = Field(default="bfs")
     max_depth: int = Field(default=3, ge=1, le=10)
     top_k: int = Field(default=10, ge=1, le=50)
 
