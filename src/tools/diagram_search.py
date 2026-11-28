@@ -1,10 +1,9 @@
 """diagram_search tool handler — semantic search over KB ASCII / sequence diagrams.
 
-Searches the ``ascii_diagrams`` Qdrant collection (10,035 diagrams extracted from
-platform textbooks) using CLIP text→image cross-modal retrieval.  The USS hybrid
-search handler detects ``collection=ascii_diagrams`` and routes embedding through
-``CLIPEncoder.encode_text()`` (512-dim) instead of the normal MiniLM path (384-dim)
-so query semantics align with the stored CLIP image vectors.
+Searches the ``ascii_diagrams`` Qdrant collection (diagrams extracted from platform
+textbooks) through USS-RS ``/v1/search/hybrid`` with ``collection="ascii_diagrams"``.
+USS-RS encodes the query with the COS embedding profile, the same space V016 embeds
+each diagram's caption plus content in (ETDI BEH-08.03 step 2; §9 OQ#82 (B)).
 
 When ``diagram_type`` is provided the tool fetches 3× the requested limit from USS
 and post-filters on the ``diagram_type`` payload field before truncating to ``limit``.
@@ -38,10 +37,10 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         """Search KB architecture diagrams using natural-language descriptions.
 
         Retrieves diagrams extracted from platform textbooks (chapters, code
-        walkthroughs, architecture guides) by semantic similarity.  The search
-        uses CLIP cross-modal encoding so descriptions like "microservices
-        call flow" or "hexagonal architecture layers" match stored diagram
-        images even when the exact words don't appear in the ASCII text.
+        walkthroughs, architecture guides) by semantic similarity of the query
+        to each diagram's caption plus text, so descriptions like "microservices
+        call flow" or "hexagonal architecture layers" can match a diagram even
+        when the exact words don't appear in it.
 
         Args:
             query: Natural-language description of the diagram you're looking for.
@@ -74,9 +73,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "query": validated.query,
             "collection": "ascii_diagrams",
             "limit": fetch_limit,
-            "include_graph": False,  # ascii_diagrams has no Neo4j graph nodes
+            "include_graph": False,  # diagram search ranks by vector only (Diagram nodes exist, V017)
             "tier_boost": False,  # no bloom/quality tier metadata on diagrams
-            "expand_taxonomy": False,  # CLIP already captures semantic similarity
+            "expand_taxonomy": False,  # the profile vector carries the query's meaning
         }
 
         result = await dispatcher.dispatch(TOOL_NAME, payload)

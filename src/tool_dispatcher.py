@@ -217,8 +217,8 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             base_url=settings.SEMANTIC_SEARCH_URL,
             path=_HYBRID,
         ),
-        # diagram_search: CLIP 512-dim encoder is wired in unified-search-rs; routes to
-        # /v1/search/hybrid with collection="ascii_diagrams" handled server-side.
+        # diagram_search: USS-RS /v1/search/hybrid with collection="ascii_diagrams"; USS-RS encodes the query with
+        # the COS embedding profile, the space V016 seeds diagrams in (ETDI BEH-08.03 step 2, OQ#82 (B)).
         "diagram_search": DispatchRoute(
             base_url=settings.SEMANTIC_SEARCH_URL,
             path="/v1/search/hybrid",
