@@ -948,6 +948,19 @@ mod tests {
     use std::collections::VecDeque;
     use std::time::Instant;
 
+    /// Wait (at most 10 s) for the idle monitor to move `name` to `tier`. Before demoting, the monitor's pass may run
+    /// lsof (about 0.14 s on the dev Mac, more under load), so a test that expects a demotion waits for it instead of
+    /// sleeping a fixed 150 ms; the assertion that follows still decides the test.
+    async fn wait_for_tier(registry: &ServiceRegistry, name: &str, tier: ActivationTier) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if registry.get(name).is_some_and(|e| e.tier == tier) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     fn make_entry(name: &str, port: u16, tier: ActivationTier) -> ServiceEntry {
         ServiceEntry {
             name: name.to_string(),
@@ -1047,7 +1060,7 @@ mod tests {
         });
 
         // Give it one tick interval to run
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "hot-svc", ActivationTier::Warm).await;
 
         // Check: hot-svc should now be Warm
         let svc = registry.get("hot-svc").unwrap();
@@ -1075,7 +1088,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("warm-svc").unwrap();
         assert_eq!(
@@ -1105,7 +1118,7 @@ mod tests {
         // With both timeouts = 0, the monitor transitions Hot→Warm→Cold in a
         // single tick (the Warm→Cold check re-fetches the entry after the
         // Hot→Warm update). So the entry should land at Cold immediately.
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "two-stage", ActivationTier::Cold).await;
         let svc = registry.get("two-stage").unwrap();
         assert_eq!(
             svc.tier,
@@ -1494,7 +1507,7 @@ llamacpp:requests_processing 0\n";
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "env-hot-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("env-hot-svc").unwrap();
         assert_eq!(
@@ -1526,7 +1539,7 @@ llamacpp:requests_processing 0\n";
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "env-warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("env-warm-svc").unwrap();
         assert_eq!(
@@ -1561,7 +1574,7 @@ llamacpp:requests_processing 0\n";
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "default-hot-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("default-hot-svc").unwrap();
         assert_eq!(
@@ -1595,7 +1608,7 @@ llamacpp:requests_processing 0\n";
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "default-warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("default-warm-svc").unwrap();
         assert_eq!(
@@ -1679,7 +1692,7 @@ llamacpp:requests_processing 0\n";
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "no-traffic-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("no-traffic-svc").unwrap();
         assert_eq!(
@@ -2579,7 +2592,7 @@ llamacpp:requests_processing 0\n";
 
         let reg = registry.clone();
         let handle = tokio::spawn(async move { shim_idle_monitor(reg).await });
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        wait_for_tier(&registry, "auto-warm", ActivationTier::Cold).await;
         handle.abort();
         let still_bound = crate::spawn::is_port_bound(port).await;
         let _ = child.kill().await;
