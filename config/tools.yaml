@@ -34,8 +34,8 @@ tools:
     tags: [graph, query, neo4j]
 
   - name: graph_traverse
-    description: "Traverse the Neo4j knowledge graph via BFS or MMR diversity-aware traversal from one or more starting nodes. BFS explores depth-first; MMR maximizes result diversity. Routes to unified-search-rs (:8081) /v1/graph/traverse. See uss_graph_traverse for the native Rust equivalent."
-    when_to_use: "Use when a start node is known and you need the full neighborhood. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
+    description: "Walk the Neo4j knowledge graph from one start node (its key, e.g. a chapter_id) up to max_depth hops. Returns one row per distinct node reached (the start excluded), each with id, label, depth (shortest) and path_types (the hop types of one shortest path), nearest first, plus returned (rows sent) and total_reached (distinct nodes within max_depth). Routes to unified-search-rs (:8081) /v1/graph/traverse."
+    when_to_use: "Use when a start node is known and you need its neighborhood; raise limit when total_reached exceeds returned. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
     tier: silver
     tags: [graph, traversal, neo4j]
 
@@ -434,10 +434,10 @@ tools:
 
   # ── unified-search-rs (Rust :8081) ────────────────────────────────────────────
   # Routes in tool_dispatcher.py keyed to UNIFIED_SEARCH_RS_URL.
-  # uss_graph_query / uss_graph_traverse remain pending — no graph API in uss-server yet.
+  # uss_graph_query / uss_graph_traverse reach unified-search-rs /v1/graph/query and /v1/graph/traverse.
 
   - name: uss_ring_search
-    description: "6-ring concentric search pipeline on unified-search-rs (:8081): Ring 0 (ANN primary hit) → Rings 1–5 (KF envelope, sibling, domain bridge, cross-collection, suggestion expansion) → RRF fusion → cascade enrichment → MMR re-rank → budget trim. Returns RingSearchResponse with per-ring provenance chains and cascade metadata. Higher recall than flat hybrid search."
+    description: "Concentric ring search on unified-search-rs (:8081): Ring 0 (ANN primary hit) → Ring 1 (KF envelope), Ring 2 (siblings), Ring 3 (related domains), Ring 5 (suggestions) → RRF fusion → cascade enrichment → MMR re-rank → budget trim. Returns RingSearchResponse with per-ring sections and cascade metadata. Higher recall than flat hybrid search. For code or diagrams beside the answer, pass include_code_chunks=true (the code blocks of the hit's own chapter) and/or include_diagrams=true (the diagrams that illustrate the hit's concept)."
     when_to_use: "Use when knowledge_search returns insufficient depth or diversity. Preferred high-recall KB retrieval path. Part of W-1, W-6. An SE search also returns an 'Underlying theory' section — the mathematics, statistics, control, queueing or other theory the hit is built on, each with the concept that connects it. Pass scope='theory' for a question that is itself about mathematics, statistics, physics, control, economics or other theory; scope='all' searches both and leads with the better match."
     tier: gold
     tags: [search, rag, uss-rs, ring]
@@ -479,8 +479,8 @@ tools:
     tags: [graph, query, neo4j, uss-rs, pending]
 
   - name: uss_graph_traverse
-    description: "[PENDING: requires /v1/graph/traverse endpoint in uss-server] BFS or MMR-diversity traversal from Neo4j start nodes. Same interface as graph_traverse. Will replace graph_traverse once the graph API is added to unified-search-rs."
-    when_to_use: "PENDING. Use graph_traverse in the meantime. Same use case: neighborhood expansion, diversity-aware graph exploration."
+    description: "Walk the Neo4j knowledge graph on unified-search-rs /v1/graph/traverse from one start node: one row per distinct node reached (the start excluded) with id, label, depth (shortest) and path_types (the hop types of one shortest path), plus returned and total_reached. top_k is the row limit."
+    when_to_use: "Same use as graph_traverse (neighborhood expansion from a known node); either tool reaches the same route."
     tier: silver
     tags: [graph, traversal, neo4j, uss-rs, pending]
 

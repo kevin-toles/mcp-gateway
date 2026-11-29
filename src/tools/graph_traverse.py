@@ -1,7 +1,8 @@
 """graph_traverse tool handler — breadth-first graph traversal via USS-RS /v1/graph/traverse.
 
-Returns the nodes reachable from one start node within max_depth hops. The route has no MMR or strategy option
-(USS-RS `GraphTraverseRequest`, graph.rs:87-97), so the tool offers none.
+Returns one row per distinct node reachable from one start node within max_depth hops (the start excluded): id, label,
+depth (shortest) and path_types (the hop types of one shortest path), plus returned and total_reached (ETDI §9 OQ#83
+(B)). The route has no MMR or strategy option (USS-RS `GraphTraverseRequest`), so the tool offers none.
 """
 
 from src.models.schemas import GraphTraverseInput
@@ -20,7 +21,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         max_depth: int = 3,
         limit: int = 50,
     ) -> dict:
-        """Traverse the Neo4j knowledge graph breadth-first from one starting node.
+        """Walk the Neo4j knowledge graph from one starting node: one row per distinct node reached.
+
+        Each row is {id, label, depth, path_types}; the response also states returned and total_reached.
 
         Args:
             start_nodes: Exactly one Neo4j node key to start BFS from (e.g. a chapter_id); USS-RS traverses
