@@ -72,3 +72,8 @@ def test_traverse_descriptions_say_one_row_per_distinct_node(name):
         assert stale not in text, f"{name}: {stale!r} in {text}"
     for fact in ("distinct node", "path_types", "total_reached"):
         assert fact in text, f"{name}: {fact!r} missing from {text}"
+
+
+def test_the_uss_graph_traverse_module_doc_is_not_pending():   # ETDI-1.0.1659 (AC-.409)
+    head = (ROOT / "src" / "tools" / "uss_graph_traverse.py").read_text().split('"""')[1]
+    assert "PENDING" not in head and "distinct node" in head, head

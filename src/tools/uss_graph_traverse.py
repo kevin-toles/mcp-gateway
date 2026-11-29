@@ -1,4 +1,5 @@
-"""uss_graph_traverse — unified-search-rs :8089 [PENDING: graph API endpoint needed]."""
+"""uss_graph_traverse — unified-search-rs POST /v1/graph/traverse: one row per distinct node reached from one start
+node ({id, label, depth, path_types}), plus returned and total_reached (ETDI §9 OQ#83 (B))."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
 
