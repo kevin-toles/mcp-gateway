@@ -16,3 +16,5 @@ pub mod slo;
 pub mod registry;
 pub mod session;
 pub mod spawn;
+#[cfg(test)]
+pub(crate) mod test_ports;

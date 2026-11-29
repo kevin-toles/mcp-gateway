@@ -543,10 +543,7 @@ mod tests {
     #[tokio::test]
     async fn test_kill_port_listeners_kills_only_the_listener() {
         // Find a free port, then hand it to a child process to listen on.
-        let port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let port = crate::test_ports::free_port();
         // A python child that binds and sleeps — survives probe connections
         // (unlike `nc -l`, which exits after its first connection closes).
         let script = format!(
@@ -622,8 +619,7 @@ mod tests {
     }
 
     async fn free_port() -> u16 {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        l.local_addr().unwrap().port()
+        crate::test_ports::free_port()
     }
 
     /// 2026-11-10 kernel panic: every stop SIGKILLed only the port's listener,
@@ -671,11 +667,33 @@ mod tests {
 
     #[tokio::test]
     async fn test_kill_port_listeners_noop_on_free_port() {
-        let port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let port = crate::test_ports::free_port();
         assert_eq!(kill_port_listeners(port).await, 0);
+    }
+
+    // -- Free-port race (AC-ETDI-1.0.386 follow-up to .1657, 2026-11-28): the tests took a "free" port by binding
+    // 127.0.0.1:0 and dropping the listener. That port is in the OS ephemeral range (macOS 49152-65535, Linux from
+    // 32768), which every bind(:0) and outgoing connection on the machine draws from, so another test or process can
+    // hold it by the time the test uses it. Real listeners sit there now (rapportd on *:49152, claude on 127.0.0.1
+    // ports above 56000), and tokio binds with SO_REUSEADDR, so a 127.0.0.1 bind still succeeds next to a *:<port>
+    // listener that `lsof -i :<port>` then reports. Seen: test_kill_port_listeners_noop_on_free_port failed at its
+    // assert in a full --lib run on 2026-11-28 (178 passed, 3 failed) and passed alone.
+
+    #[tokio::test]
+    async fn test_free_ports_are_below_the_os_ephemeral_range() {
+        for _ in 0..20 {
+            let port = free_port().await;
+            assert!(port < 32768, "port {port} is in the OS ephemeral range; any bind(:0) can be given it");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_free_ports_are_never_handed_out_twice() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let port = free_port().await;
+            assert!(seen.insert(port), "port {port} handed out twice");
+        }
     }
 
     #[test]

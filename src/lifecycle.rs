@@ -1996,10 +1996,7 @@ llamacpp:requests_processing 0\n";
                 let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response).await;
             }
         });
-        let entry_port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let entry_port = crate::test_ports::free_port();
 
         let registry = Arc::new(ServiceRegistry::new());
         let mut entry = make_entry("act-spawn-svc", entry_port, ActivationTier::Hot);
@@ -2055,12 +2052,8 @@ llamacpp:requests_processing 0\n";
             }
         });
 
-        // Get a separate free port for the entry — immediately drop the
-        // listener so the port is available for the spawned process
-        let entry_port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A separate free port for the entry, for the spawned process
+        let entry_port = crate::test_ports::free_port();
 
         let registry = Arc::new(ServiceRegistry::new());
         let mut entry = make_entry("gap5-hot-svc", entry_port, ActivationTier::Warm);
@@ -2527,10 +2520,7 @@ llamacpp:requests_processing 0\n";
     // every service but treats a stopped Cold Native service as expected.
 
     async fn spawn_listener() -> (u16, tokio::process::Child) {
-        let port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let port = crate::test_ports::free_port();
         let script = format!(
             "import socket,time\ns=socket.socket()\ns.bind(('127.0.0.1',{}))\ns.listen(5)\ntime.sleep(60)",
             port
@@ -2648,8 +2638,7 @@ llamacpp:requests_processing 0\n";
     }
 
     async fn free_port() -> u16 {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        l.local_addr().unwrap().port()
+        crate::test_ports::free_port()
     }
 
     fn native_entry(name: &str, port: u16, spawn_cmd: String) -> ServiceEntry {
