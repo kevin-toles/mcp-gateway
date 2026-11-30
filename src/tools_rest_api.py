@@ -149,7 +149,8 @@ async def _preflight_after_wake(dispatcher: ToolDispatcher, tool_name: str) -> N
     await preflight_check(tool_name, settings)
 
 
-async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
+async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: dict[str, Any],
+                         request: Request | None = None) -> JSONResponse:
     """An external tool over REST goes through its own handler, exactly as over MCP (AC-ETDI-1.0.443, BEH-11.11 step
     8): input validation plus argument mapping, ExternalContract outbound plus projection, coarse errors. A bad
     argument is ``invalid_request`` naming no field (the validation text goes to the audit log); USS-RS's own error
@@ -159,14 +160,17 @@ async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: di
     handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
     token = tool_errors.begin_call(reuse=True)   # AC-ETDI-1.0.451: one id with the HTTP request's own entry
     try:
-        return await _run_external(handler, tool_name, payload)
+        return await _run_external(handler, tool_name, payload, request)
     finally:
         tool_errors.end_call(token)
 
 
-async def _run_external(handler, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
+async def _run_external(handler, tool_name: str, payload: dict[str, Any], request: Request | None = None) -> JSONResponse:
     from fastmcp.exceptions import ToolError
     from pydantic import ValidationError
+
+    if request is not None:   # AC-ETDI-1.0.481: a full audit entry carries the arguments (secret values redacted)
+        request.state.audit_input = payload
 
     try:
         body = await handler(**payload)
@@ -177,6 +181,8 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any]) -> JSO
     except ToolError as exc:
         coarse = str(exc)
         return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
+    if request is not None:   # AC-ETDI-1.0.481: and the result body, which decides an empty call
+        request.state.audit_result = body
     if isinstance(body, dict) and set(body) == {"error"}:
         return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(body["error"], 500), content=body)
     return JSONResponse(status_code=200, content={"tool": tool_name, "body": body})
@@ -233,7 +239,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 except RuntimeError as e:
                     tool_errors._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
                     return JSONResponse(status_code=503, content={"error": "unavailable"})
-            return await _call_external(dispatcher, tool_name, payload)
+            return await _call_external(dispatcher, tool_name, payload, request)
 
         route = dispatcher.get_route(tool_name)
         if route is None:
@@ -281,6 +287,8 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             ) from exc
 
         request.state.audit_status_code = result.status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
+        request.state.audit_input = payload   # AC-ETDI-1.0.481: a full entry's arguments (secret values redacted)
+        request.state.audit_result = result.body   # and its result body, which decides an empty call
         wrapper = {
             "tool": tool_name,
             "status_code": result.status_code,

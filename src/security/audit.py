@@ -15,6 +15,8 @@ import enum
 import hashlib
 import json
 import logging
+import random
+import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -37,6 +39,87 @@ _MCP_PREFIX: str = "/mcp"
 
 # Maximum length for input_summary
 _MAX_SUMMARY_LEN: int = 200
+
+# ── Sampling (ETDI v0.323, §9 OQ#113 option (e), AC-ETDI-1.0.481) ──────
+# The Admin caller's trace-this-call flag: this request header, set to one of the true values. The Client-side service
+# (Phase 2) never exposes it.
+AUDIT_TRACE_HEADER: str = "x-audit-trace"
+_TRUE_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
+# Argument names whose values a full entry redacts, at any depth (the summary keeps only key names, AC-7.3)
+_SECRET_KEY = re.compile(r"pass(word)?|secret|token|api[_-]?key|authori[sz]ation|credential|cookie|private[_-]?key",
+                         re.IGNORECASE)
+_REDACTED: str = "[REDACTED]"
+# A result body's collections, by USS-RS response shape: results (hybrid / search / foundation / scientific), items
+# (hydrate), nodes (graph traverse), hits (diagram search), ring_0 plus rings (ring search)
+_RESULT_LISTS: tuple[str, ...] = ("results", "items", "nodes", "hits")
+
+
+def redact(data: Any) -> Any:
+    """*data* with the value of every secret-looking key replaced by ``[REDACTED]``, at any depth."""
+    if isinstance(data, dict):
+        return {k: _REDACTED if isinstance(k, str) and _SECRET_KEY.search(k) else redact(v) for k, v in data.items()}
+    if isinstance(data, list):
+        return [redact(v) for v in data]
+    return data
+
+
+def is_empty_result(body: Any) -> bool:
+    """True when a result body has a known collection and every collection it has is empty.
+
+    A body of any other shape (no known collection, not a dict) is never empty: only a body that says it found
+    nothing counts.
+    """
+    if not isinstance(body, dict):
+        return False
+    seen = [body[k] for k in _RESULT_LISTS if k in body]
+    if "ring_0" in body or "rings" in body:
+        rings = body.get("rings")
+        ring_items = list(rings.values()) if isinstance(rings, dict) else [rings] if rings is not None else []
+        seen += [body.get("ring_0"), *ring_items]
+    if not seen:
+        return False
+    return all(v is None or (isinstance(v, (list, dict)) and not v) for v in seen)
+
+
+def trace_requested(headers: Any) -> bool:
+    """Whether the request carries the Admin trace-this-call flag (*headers*: Starlette headers, or the raw ASGI
+    headers as a dict of lower-case byte names)."""
+    if headers is None:
+        return False
+    value = headers.get(AUDIT_TRACE_HEADER)
+    if value is None and isinstance(headers, dict):
+        value = headers.get(AUDIT_TRACE_HEADER.encode())
+    if isinstance(value, bytes):
+        value = value.decode(errors="replace")
+    return isinstance(value, str) and value.strip().lower() in _TRUE_VALUES
+
+
+def full_entry_reason(*, errored: bool, empty: bool, traced: bool) -> str | None:
+    """Why this call also writes its full entry — "error", "empty", "trace" or "sample" — or None for a summary only.
+
+    The settings are read when the call ends, so a change applies to the next call.
+    """
+    from src.core.config import settings
+
+    if settings.AUDIT_FULL_ON_ERROR_OR_EMPTY and errored:
+        return "error"
+    if settings.AUDIT_FULL_ON_ERROR_OR_EMPTY and empty:
+        return "empty"
+    if settings.AUDIT_TRACE_ON_REQUEST and traced:
+        return "trace"
+    rate = settings.AUDIT_FULL_SAMPLE_RATE
+    if rate > 0 and random.random() < rate:
+        return "sample"
+    return None
+
+
+def make_full(entry: "AuditEntry", reason: str, input_data: Any, result: Any) -> "AuditEntry":
+    """Turn a summary entry into its full entry: the arguments (secret values redacted) and the result body."""
+    entry.full = True
+    entry.full_reason = reason
+    entry.input = redact(input_data) if input_data is not None else None
+    entry.result = result
+    return entry
 
 
 # ── SecuritySeverity ────────────────────────────────────────────────────
@@ -115,9 +198,23 @@ class AuditEntry:
     mcp_session_id: str | None = None
     jsonrpc_id: str | None = None
 
+    # AC-ETDI-1.0.481 (v0.323): a full entry adds why, the arguments (secret values redacted) and the result body.
+    # A summary entry carries only ``full: false``; the other three are left out of its JSON.
+    full: bool = False
+    full_reason: str | None = None
+    input: Any = None
+    result: Any = None
+
     def to_json(self) -> str:
         """Serialize to a single-line JSON string (JSONL-safe)."""
-        return json.dumps(asdict(self), separators=(",", ":"), default=str)
+        data = asdict(self)
+        if not self.full:
+            for key in _FULL_ONLY:
+                data.pop(key)
+        return json.dumps(data, separators=(",", ":"), default=str)
+
+
+_FULL_ONLY: tuple[str, ...] = ("full_reason", "input", "result")
 
 
 
@@ -278,6 +375,11 @@ async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict, str | 
     return replay, tool, input_data, rpc_id
 
 
+def _state_value(state: Any, name: str) -> Any:
+    """``request.state.<name>`` as a route left it (Starlette keeps request.state in scope["state"] as a dict)."""
+    return state.get(name) if isinstance(state, dict) else getattr(state, name, None)
+
+
 # ── AuditMiddleware ─────────────────────────────────────────────────────
 
 
@@ -369,6 +471,15 @@ class AuditMiddleware:
             mcp_session_id=mcp_session,
             jsonrpc_id=rpc_id,
         )
+        # AC-ETDI-1.0.481: the full entry. An MCP POST is only "accepted" here; its outcome entry
+        # (tool_errors._audit_outcome) is the call's own and decides that call's full entry.
+        if outcome != "accepted":
+            result = _state_value(state, "audit_result")
+            reason = full_entry_reason(errored=outcome == "error", empty=is_empty_result(result),
+                                       traced=trace_requested(header_dict))
+            if reason:
+                full_input = _state_value(state, "audit_input")
+                make_full(entry, reason, full_input if full_input is not None else query_params, result)
 
         log_path = Path(self.log_path)
         log_path.parent.mkdir(parents=True, exist_ok=True)

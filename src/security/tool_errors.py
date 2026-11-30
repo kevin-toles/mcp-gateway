@@ -122,20 +122,54 @@ def _mcp_message_ids(context: Any) -> tuple[str | None, str | None]:
     return session, rpc_id
 
 
-def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = (None, None)) -> None:
+def _result_body(result: Any) -> Any:
+    """A FastMCP tool result as the body the tool returned: its structured content, else its text (parsed when JSON)."""
+    if result is None:
+        return None
+    structured = getattr(result, "structured_content", None)
+    if structured is not None:
+        return structured
+    text = "".join(getattr(part, "text", "") or "" for part in (getattr(result, "content", None) or []))
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text or None
+
+
+def _trace_requested() -> bool:
+    """Whether the call's own POST /mcp/messages/ carries the Admin trace-this-call flag (AC-ETDI-1.0.481)."""
+    from src.security.audit import trace_requested
+
+    try:
+        from fastmcp.server.dependencies import get_http_request
+
+        return trace_requested(get_http_request().headers)
+    except Exception:
+        return False
+
+
+def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = (None, None),
+                   result: Any = None) -> None:
     """The real outcome of one MCP tool call (AC-ETDI-1.0.451): ``mcp:tools/call:<tool>`` with status success, or error
-    plus its coarse code; arguments hashed like every audit entry. The HTTP POST that carried it is only "accepted"."""
+    plus its coarse code; arguments hashed like every audit entry. The HTTP POST that carried it is only "accepted".
+    AC-ETDI-1.0.481 (v0.323): an errored, empty, Admin-traced or sampled call's entry is its full entry."""
     from pathlib import Path
 
-    from src.security.audit import create_audit_entry
+    from src.security.audit import create_audit_entry, full_entry_reason, is_empty_result, make_full
 
     tenant, sub, tier, ip = _caller()
+    arguments = arguments if isinstance(arguments, dict) else {}
+    body = _result_body(result)
     entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=f"mcp:tools/call:{tool}",
-                               input_data=arguments if isinstance(arguments, dict) else {},
+                               input_data=arguments,
                                status="error" if coarse else "success",
                                status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
                                error_code=coarse, context=_request_context(),
                                mcp_session_id=ids[0], jsonrpc_id=ids[1])
+    reason = full_entry_reason(errored=bool(coarse), empty=not coarse and is_empty_result(body),
+                               traced=_trace_requested())
+    if reason:
+        make_full(entry, reason, arguments, body)
     path = Path(_audit_log_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
@@ -187,7 +221,7 @@ def validation_error_middleware():
                 _audit_outcome(name, arguments, coarse, ids)
                 raise
             failed = bool(getattr(result, "is_error", False))
-            _audit_outcome(name, arguments, "internal_error" if failed else None, ids)
+            _audit_outcome(name, arguments, "internal_error" if failed else None, ids, result=result)
             return result
 
     return _CleanValidationErrors()
