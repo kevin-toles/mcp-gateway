@@ -50,9 +50,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             query: Pattern description or code smell to search for.
                 E.g., 'singleton pattern', 'god class', 'dependency injection'.
             pattern_type: Which pattern collection(s) to search:
-                - 'good' — code_good_patterns: canonical positive code examples
-                - 'bad'  — code_bad_patterns: 372K raw bad-code instances (rule_id, repo, file, code)
-                - 'all'  — all primary collections (broadest coverage)
+                - 'good' — canonical positive code examples
+                - 'bad'  — raw bad-code instances
+                - 'all'  — every pattern source (broadest coverage)
             limit: Maximum results (1-30, default 10).
         """
         validated = PatternSearchInput(

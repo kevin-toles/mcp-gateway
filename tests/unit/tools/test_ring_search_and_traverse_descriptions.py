@@ -10,6 +10,7 @@ nodes and edges", BFS/MMR or several start nodes.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
@@ -107,3 +108,42 @@ def test_the_ring_search_description_states_the_flat_list_without_rings_or_secti
                          "PENDING", ":8089"):
             assert grouping not in body, f"{where}: {grouping!r}"
     assert "one flat list" in text, text
+
+
+# ETDI-1.0.1732 (AC-ETDI-1.0.432, v0.255) — BEH-11.11 step 8: the external contract names no implementation detail; no
+# external tool description may name a Qdrant collection or give a chapter_id example. Checked on what an agent lists
+# over MCP: each tool's description plus its input-schema descriptions. "chapters"/"passages" are plain words and
+# external content types (step 8), so the identifiers checked are the underscore collection names plus the id keys.
+# knowledge_refine's `collection` parameter takes collection names as its values — an API, not a description — and is
+# the one named exception (reported to f-5).
+_COLLECTION_IDS = re.compile(
+    r"\b(code_chunks|textbook_code|pattern_instances|code_good_patterns|code_bad_patterns|ascii_diagrams|"
+    r"foundation_chapters|scientific_chapters|repo_concepts|code_textbook_bridge|chapter_id|book_id)\b")
+_EXTERNAL = ("ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern "
+             "pattern_search diagram_search foundation_search uss_scientific_search uss_ring_search graph_traverse "
+             "uss_graph_traverse uss_hydrate").split()
+
+
+@pytest.mark.asyncio
+async def test_no_external_tool_description_names_a_collection_or_a_chapter_id():
+    from unittest.mock import AsyncMock
+
+    from fastmcp import Client
+
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), AsyncMock(), OutputSanitizer())
+    found = {}
+    async with Client(server) as client:
+        for tool in await client.list_tools():
+            if tool.name not in _EXTERNAL:
+                continue
+            texts = [tool.description or ""] + [
+                p.get("description", "") for name, p in tool.inputSchema.get("properties", {}).items()
+                if (tool.name, name) != ("knowledge_refine", "collection")]
+            hits = sorted({m for t in texts for m in _COLLECTION_IDS.findall(t)})
+            if hits:
+                found[tool.name] = hits
+    assert not found, found

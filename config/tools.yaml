@@ -34,15 +34,15 @@ tools:
     tags: [graph, query, neo4j]
 
   - name: graph_traverse
-    description: "Walk the Neo4j knowledge graph from one start node (its key, e.g. a chapter_id) up to max_depth hops. Returns one row per distinct node reached (the start excluded), each with id, label and depth (shortest hop count), nearest first, at most limit rows. Routes to unified-search-rs (:8081) /v1/graph/traverse."
+    description: "Walk the Neo4j knowledge graph from one start node (its key) up to max_depth hops. Returns one row per distinct node reached (the start excluded), each with id, label and depth (shortest hop count), nearest first, at most limit rows. Routes to unified-search-rs (:8081) /v1/graph/traverse."
     when_to_use: "Use when a start node is known and you need its neighborhood; raise limit when the rows fill it. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
     tier: silver
     tags: [graph, traversal, neo4j]
 
   # ── KB Search Facade — Direct Tools ─────────────────────────────────────────
   - name: knowledge_search
-    description: "Broad KB search across all collections (chapters, code_chunks, passages, pattern_instances, code_good_patterns, code_bad_patterns, repo_concepts) with taxonomy expansion ON by default. Hybrid semantic+keyword fusion. Dispatches to unified-search-rs (:8081)."
-    when_to_use: "Use for broad knowledge retrieval when you don't know which collection has the answer. First-pass research. Prefer ask facade for single natural-language questions. Part of W-1, W-2, W-9."
+    description: "Broad KB search across all knowledge (book chapters and passages, code examples, design patterns and anti-patterns, repository concepts) with taxonomy expansion ON by default. Hybrid semantic+keyword fusion. Dispatches to unified-search-rs (:8081)."
+    when_to_use: "Use for broad knowledge retrieval when you don't know where the answer is. First-pass research. Prefer ask facade for single natural-language questions. Part of W-1, W-2, W-9."
     tier: bronze
     tags: [search, rag, knowledge]
 
@@ -53,13 +53,13 @@ tools:
     tags: [search, rag, knowledge]
 
   - name: pattern_search
-    description: "Code pattern and anti-pattern retrieval across pattern_instances, code_good_patterns, and code_bad_patterns collections. Broader than find_code_pattern — returns all pattern types. Dispatches to unified-search-rs (:8081)."
+    description: "Code pattern and anti-pattern retrieval across all pattern sources (pattern instances plus good and bad code examples). Broader than find_code_pattern — returns all pattern types. Dispatches to unified-search-rs (:8081)."
     when_to_use: "Use when discovering all pattern references across the corpus, including partial matches. Use find_code_pattern for targeted good/bad example retrieval. Part of W-7."
     tier: bronze
     tags: [search, rag, patterns, code]
 
   - name: diagram_search
-    description: "Semantic search over the ascii_diagrams collection using CLIP cross-modal encoding (512-dim). Finds ASCII art, sequence diagrams, flow charts, and architecture diagrams by concept. Routes to unified-search-rs (:8081) /v1/search/hybrid with collection=ascii_diagrams."
+    description: "Semantic search over the platform's diagrams using CLIP cross-modal encoding (512-dim). Finds ASCII art, sequence diagrams, flow charts, and architecture diagrams by concept. Routes to unified-search-rs (:8081) /v1/search/hybrid."
     when_to_use: "Use to find visual representations of architectural concepts, design patterns, or system interactions. Part of W-8 (Diagram-First Architecture Research)."
     tier: bronze
     tags: [search, rag, diagrams, architecture, clip]
@@ -84,20 +84,20 @@ tools:
   - name: search_in
     description: >
       Targeted search within a specific knowledge shelf.
-      Shelf options: "textbooks" (concept explanations from chapters/passages),
-      "code" (implementation examples from code_chunks/textbook_code),
-      "patterns" (design patterns from pattern_instances/code_good_patterns/code_bad_patterns),
-      "diagrams" (architecture diagrams from ascii_diagrams).
+      Shelf options: "textbooks" (concept explanations from book chapters and passages),
+      "code" (implementation examples),
+      "patterns" (design patterns and anti-patterns),
+      "diagrams" (architecture diagrams).
       Dispatches to unified-search-rs (:8081).
-    when_to_use: "Use when the content type is known but the exact collection is not. More precise than ask, broader than knowledge_refine. Part of W-1 (step 1.5)."
+    when_to_use: "Use when the kind of content is known. More precise than ask, broader than knowledge_refine. Part of W-1 (step 1.5)."
     tier: bronze
     tags: [search, rag, facade]
 
   - name: find_code_pattern
     description: >
       Find concrete code examples for a software practice or pattern.
-      examples="good" returns correct implementations from code_good_patterns;
-      "bad" returns anti-patterns from code_bad_patterns; "both" returns both for comparison.
+      examples="good" returns correct implementations;
+      "bad" returns anti-patterns; "both" returns both for comparison.
       Dispatches to unified-search-rs (:8081).
     when_to_use: "Use when you need concrete code, not conceptual explanation. Pairs with code_pattern_audit (find the problem, find the fix). Part of W-7, W-9."
     tier: bronze

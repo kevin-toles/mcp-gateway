@@ -27,7 +27,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         Each row is {id, label, depth}.
 
         Args:
-            start_nodes: Exactly one Neo4j node key to start BFS from (e.g. a chapter_id); USS-RS traverses
+            start_nodes: Exactly one Neo4j node key to start BFS from; USS-RS traverses
                 from a single start node.
             relationship_types: Relationship types to follow (None = all types).
                 Common types: SIMILAR_TO, REQUIRES, RELATED_TO, IMPLEMENTS.

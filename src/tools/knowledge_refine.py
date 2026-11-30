@@ -47,7 +47,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             limit: Maximum results (1-20, default 5).
             bloom_tier_filter: Filter chapters by Bloom cognitive tier (0-6).
                 E.g., [0, 1, 2] for Foundational/Comprehension tiers.
-            quality_tier_filter: Filter code_chunks by CRE tier (1=flagship,
+            quality_tier_filter: Filter code examples by CRE tier (1=flagship,
                 2=standard, 3=supplemental).
             mmr_rerank: Apply MMR diversity reranking (default True).
         """

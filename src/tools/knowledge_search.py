@@ -30,8 +30,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     ) -> dict:
         """Search all KB collections (textbooks, code, patterns) with taxonomy expansion.
 
-        Fans out across chapters, code_chunks, textbook_code, pattern_instances,
-        code_good_patterns, and repo_concepts in a single call. Taxonomy expansion
+        Fans out across book chapters, code examples, design patterns and repository
+        concepts in a single call. Taxonomy expansion
         is ON by default — the router selects the domain taxonomy that best matches
         the query (AI/ML, DevSecOps, C++, Code Defects, Integration, FP, or uber).
 
