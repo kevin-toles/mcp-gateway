@@ -66,6 +66,7 @@ def test_a_uss_rs_error_on_the_rest_route_names_no_field():
     assert "top_k" not in resp.text and "deserialize" not in resp.text
 
 
+@pytest.mark.skip(reason="Phase 2 Client-side service: the external contract is dormant in the Admin MCP Service (ETDI v0.275, user decision B1 (a), 2026-11-30)")
 def test_a_rest_ring_search_returns_the_flat_external_shape():
     client, dispatcher = _client(FIXTURE["ring"])
     resp = client.post("/api/v1/tools/uss_ring_search", json={"q": FIXTURE["query"]})
@@ -132,7 +133,7 @@ def test_ask_and_search_in_reach_their_own_handlers_over_rest(name, dispatched_a
 # service) goes only to the audit log's error_detail.
 def test_a_failing_preflight_on_an_external_tool_is_a_coarse_unavailable(monkeypatch):
     import src.preflight
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
 
     async def failing(tool_name, settings):
         raise RuntimeError("Dependency service 'semantic-search' is not running (connection failed)")
@@ -153,7 +154,7 @@ def test_a_failing_preflight_on_an_external_tool_is_a_coarse_unavailable(monkeyp
     assert resp.status_code == 503 and resp.json() == {"error": "unavailable"}, resp.text
     assert "semantic-search" not in resp.text and "Dependency" not in resp.text
     dispatcher.dispatch.assert_not_awaited()
-    entries = [json.loads(line) for line in Path(external_contract._audit_log_path()).read_text().splitlines()]
+    entries = [json.loads(line) for line in Path(tool_errors._audit_log_path()).read_text().splitlines()]
     [entry] = [e for e in entries if e["tool"] == "semantic_search"]
     assert entry["error_code"] == "unavailable" and "semantic-search" in entry["error_detail"], entry
 

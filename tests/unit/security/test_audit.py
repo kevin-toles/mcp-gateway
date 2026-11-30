@@ -490,7 +490,7 @@ class TestAuditOutcomeIsTheRealResult:
 
         from fastmcp import Client
 
-        from src.security import external_contract
+        from src.security import external_contract, tool_errors
         from src.security.output_sanitizer import OutputSanitizer
         from src.server import create_mcp_server
         from src.tool_registry import ToolRegistry
@@ -501,7 +501,7 @@ class TestAuditOutcomeIsTheRealResult:
         server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
         async with Client(server) as client:
             await client.call_tool("semantic_search", args, raise_on_error=False)
-        log = Path(external_contract._audit_log_path())
+        log = Path(tool_errors._audit_log_path())
         outcomes = [e for e in map(json.loads, log.read_text().splitlines()) if e["tool"] == "mcp:tools/call:semantic_search"]
         assert len(outcomes) == 1, outcomes
         [o] = outcomes
@@ -515,7 +515,7 @@ class TestAuditOutcomeIsTheRealResult:
         from starlette.testclient import TestClient
 
         from src.core.config import Settings
-        from src.security.external_contract import EXTERNAL_TOOLS
+        from src.security.tool_errors import HANDLER_TOOLS as EXTERNAL_TOOLS
         from src.tool_dispatcher import ToolDispatcher
         from src.tools_rest_api import create_tools_router
 
@@ -542,7 +542,7 @@ async def test_a_failed_backend_calls_detail_and_outcome_entries_share_one_reque
 
     from fastmcp import Client
 
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.security.output_sanitizer import OutputSanitizer
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
@@ -554,7 +554,7 @@ async def test_a_failed_backend_calls_detail_and_outcome_entries_share_one_reque
     async with Client(server) as client:
         for _ in range(2):
             await client.call_tool("semantic_search", {"query": "fencing tokens"}, raise_on_error=False)
-    entries = [json.loads(line) for line in Path(external_contract._audit_log_path()).read_text().splitlines()]
+    entries = [json.loads(line) for line in Path(tool_errors._audit_log_path()).read_text().splitlines()]
     details = [e for e in entries if e["tool"] == "semantic_search"]
     outcomes = [e for e in entries if e["tool"] == "mcp:tools/call:semantic_search"]
     assert len(details) == len(outcomes) == 2, entries
@@ -600,12 +600,12 @@ class TestEveryAuditEntryHasARequestId:
         from starlette.testclient import TestClient
 
         from src.core.config import Settings
-        from src.security import external_contract
+        from src.security import external_contract, tool_errors
         from src.tool_dispatcher import ToolDispatcher
         from src.tools_rest_api import create_tools_router
 
         log_path = tmp_path / "audit.jsonl"
-        monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log_path))
+        monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log_path))
         dispatcher = ToolDispatcher(Settings())
         dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"error": "backend returned HTTP 422", "detail": "x"},
                                                                status_code=422, elapsed_ms=1.0))
@@ -636,13 +636,13 @@ def test_an_sse_tools_call_accepted_and_outcome_entries_join_on_session_and_mess
     import uvicorn
     from fastapi import FastAPI
 
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.security.output_sanitizer import OutputSanitizer
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
 
     log = tmp_path / "audit.jsonl"
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log))
     dispatcher = MagicMock()
     dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": []}, status_code=200))
     mcp = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())

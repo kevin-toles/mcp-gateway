@@ -26,7 +26,7 @@ from src.tools import (
     batch_extract_metadata as batch_extract_metadata_tool,
     convert_pdf_to_json as convert_pdf_to_json_tool,
 )
-from src.security import external_contract
+from src.security import tool_errors
 from src.security.output_sanitizer import OutputSanitizer
 
 logger = logging.getLogger(__name__)
@@ -157,11 +157,11 @@ async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: di
     import importlib
 
     handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
-    token = external_contract.begin_call(reuse=True)   # AC-ETDI-1.0.451: one id with the HTTP request's own entry
+    token = tool_errors.begin_call(reuse=True)   # AC-ETDI-1.0.451: one id with the HTTP request's own entry
     try:
         return await _run_external(handler, tool_name, payload)
     finally:
-        external_contract.end_call(token)
+        tool_errors.end_call(token)
 
 
 async def _run_external(handler, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
@@ -171,14 +171,14 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any]) -> JSO
     try:
         body = await handler(**payload)
     except (ValidationError, TypeError) as exc:
-        external_contract._audit_error(tool_name, 400, "invalid_request",
+        tool_errors._audit_error(tool_name, 400, "invalid_request",
                                        {"refused": "bad argument on the REST route", "detail": str(exc)})
         return JSONResponse(status_code=400, content={"error": "invalid_request"})
     except ToolError as exc:
         coarse = str(exc)
-        return JSONResponse(status_code=external_contract.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
+        return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
     if isinstance(body, dict) and set(body) == {"error"}:
-        return JSONResponse(status_code=external_contract.COARSE_HTTP_STATUS.get(body["error"], 500), content=body)
+        return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(body["error"], 500), content=body)
     return JSONResponse(status_code=200, content={"tool": tool_name, "body": body})
 
 
@@ -226,12 +226,12 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         # search_in have no dispatcher route of their own. The opt-in diagnostics preflight runs for it too (v0.269); a
         # failure is a coarse 503 "unavailable", the preflight's text (it names the service) to the audit log only.
         # The preflight wakes a cold backend through HWC first (_preflight_after_wake).
-        if tool_name in external_contract.EXTERNAL_TOOLS:
+        if tool_name in tool_errors.HANDLER_TOOLS:
             if diagnostics:
                 try:
                     await _preflight_after_wake(dispatcher, tool_name)
                 except RuntimeError as e:
-                    external_contract._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
+                    tool_errors._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
                     return JSONResponse(status_code=503, content={"error": "unavailable"})
             return await _call_external(dispatcher, tool_name, payload)
 

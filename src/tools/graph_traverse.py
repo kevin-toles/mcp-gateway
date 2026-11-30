@@ -6,7 +6,7 @@ plus depth (shortest) — the external row (ETDI BEH-11.11 step 8, §9 OQ#83 re-
 
 from src.models.schemas import GraphTraverseInput
 from src.security.output_sanitizer import OutputSanitizer
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "graph_traverse"
@@ -15,7 +15,7 @@ TOOL_NAME = "graph_traverse"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def graph_traverse(
         start_nodes: list[str],
         relationship_types: list[str] | None = None,
@@ -53,7 +53,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         }
         if validated.relationship_types is not None:
             payload["relationship_types"] = validated.relationship_types
-        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch(TOOL_NAME, payload)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return graph_traverse

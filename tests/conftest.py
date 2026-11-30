@@ -5,11 +5,12 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _audit_errors_to_tmp(tmp_path, monkeypatch):
-    """The external contract audits backend errors to settings.AUDIT_LOG_PATH (logs/audit.jsonl, the running
+    """Tool-call safety (src.security.tool_errors) audits backend errors to settings.AUDIT_LOG_PATH (logs/audit.jsonl, the running
     gateway's own audit log); no test may write there (ETDI BEH-11.11 step 8, AC-ETDI-1.0.430)."""
-    from src.security import external_contract
+    from src.security import tool_errors
 
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(tmp_path / "audit_errors.jsonl"))
+    # the writer lives in tool_errors since B1 (a) (v0.275); the dormant external_contract only re-exports it
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(tmp_path / "audit_errors.jsonl"))
 
 
 @pytest.fixture(autouse=True)

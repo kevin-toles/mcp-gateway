@@ -1,12 +1,12 @@
 """uss_ring_search — unified-search-rs GET /v1/search/rings, returned to agents as one flat list (ETDI BEH-11.11 step 8)."""
 from src.security.output_sanitizer import OutputSanitizer
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "uss_ring_search"
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def uss_ring_search(
         q: str,
         collection: str = "",
@@ -37,6 +37,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["include_code_chunks"] = "true"
         if include_diagrams:
             payload["include_diagrams"] = "true"
-        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload), method="GET")
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch(TOOL_NAME, payload, method="GET")
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
     return uss_ring_search

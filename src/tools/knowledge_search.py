@@ -10,7 +10,7 @@ library. Prefer `knowledge_refine` when you know the target collection.
 
 from src.models.schemas import KnowledgeSearchInput
 from src.security.output_sanitizer import OutputSanitizer
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "knowledge_search"
@@ -19,7 +19,7 @@ TOOL_NAME = "knowledge_search"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def knowledge_search(
         query: str,
         limit: int = 10,
@@ -67,7 +67,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         }
         if validated.bloom_tier_filter is not None:
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
-        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch(TOOL_NAME, payload)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return knowledge_search

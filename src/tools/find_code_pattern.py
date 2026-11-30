@@ -11,7 +11,7 @@ which would cause a 422 validation error).
 
 from __future__ import annotations
 
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "find_code_pattern"
@@ -40,7 +40,7 @@ def _resolve_examples(examples: str) -> str:
 
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def find_code_pattern(query: str, examples: str = "both") -> dict:
         pattern_type = _resolve_examples(examples)
         collection = _PATTERN_COLLECTION_MAP[pattern_type]
@@ -52,7 +52,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
             "tier_boost": True,
             "expand_taxonomy": False,
         }
-        result = await dispatcher.dispatch("pattern_search", external_contract.outbound(payload))
-        return external_contract.project(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch("pattern_search", payload)
+        return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return find_code_pattern

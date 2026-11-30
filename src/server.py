@@ -207,7 +207,7 @@ def create_mcp_server(
     Returns:
         A configured ``FastMCP`` instance ready for SSE/HTTP transport.
     """
-    from src.security.external_contract import validation_error_middleware
+    from src.security.tool_errors import validation_error_middleware
 
     mcp = FastMCP(
         name="mcp-gateway",

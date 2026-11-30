@@ -329,8 +329,8 @@ class TestToolsCallValid:
 
 class TestToolsCallResponse:
     async def test_returns_backend_body(self, mcp_server, mock_dispatcher):
-        """ETDI BEH-11.11 step 8 (v0.248): the backend's results come back in the external shape — id, content
-        type plus kept content, never the score."""
+        """The Admin MCP Service returns the backend's body in its full internal shape, score included (ETDI v0.275,
+        B1 (a); before that, v0.248-v0.274, the external contract's projection)."""
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(
             body={"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}]},
         )
@@ -338,19 +338,17 @@ class TestToolsCallResponse:
             result = await client.call_tool("semantic_search", {"query": "test"})
         content_text = result.content[0].text
         body = json.loads(content_text)
-        assert body == {"results": [{"id": "p-1", "type": "chapter", "content": "match", "granularity": "chapter"}]}
+        assert body == {"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}]}
 
     async def test_output_passes_through_sanitizer(self, mcp_server, mock_dispatcher):
-        """Phase 1: the sanitizer is passthrough; what reaches the agent is the external contract's projection of
-        the sanitizer's output (BEH-11.11 step 8): a body with no results projects to an empty list."""
-        from src.security.external_contract import project
-
+        """Phase 1: the sanitizer is passthrough, and the Admin service returns its output as it is (ETDI v0.275,
+        B1 (a))."""
         original = {"data": "sensitive", "nested": {"key": "value"}}
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(body=original)
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
         body = json.loads(result.content[0].text)
-        assert body == project(original) == {"results": []}
+        assert body == original
 
     async def test_dispatches_validated_payload(self, mcp_server, mock_dispatcher):
         """Handler validates input via Pydantic before dispatch.

@@ -7,7 +7,7 @@ Callers never see or need to know internal collection routing values.
 
 from src.models.schemas import HybridSearchInput
 from src.security.output_sanitizer import OutputSanitizer
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import resolve_search_collection
 
@@ -17,7 +17,7 @@ TOOL_NAME = "hybrid_search"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def hybrid_search(
         query: str,
         source: str = "all",
@@ -97,7 +97,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["focus_areas"] = validated.focus_areas
         if validated.focus_keywords is not None:
             payload["focus_keywords"] = validated.focus_keywords
-        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch(TOOL_NAME, payload)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return hybrid_search

@@ -312,10 +312,10 @@ class AuditMiddleware:
 
         # AC-ETDI-1.0.451: every entry carries a non-empty request id; the request's id is set for everything it runs,
         # so the REST route's detail and outcome entries join this one
-        from src.security import external_contract
+        from src.security import tool_errors
 
         request_id = uuid.uuid4().hex
-        id_token = external_contract._CALL_REQUEST_ID.set(request_id)
+        id_token = tool_errors._CALL_REQUEST_ID.set(request_id)
         start = time.monotonic()
         status_code = 500
 
@@ -332,7 +332,7 @@ class AuditMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         finally:
-            external_contract._CALL_REQUEST_ID.reset(id_token)
+            tool_errors._CALL_REQUEST_ID.reset(id_token)
         latency_ms = (time.monotonic() - start) * 1000
 
         header_dict = {name.lower(): value for name, value in scope.get("headers", [])}
@@ -346,7 +346,7 @@ class AuditMiddleware:
         # AC-ETDI-1.0.451: the outcome is the real result. A route that answers 200 around a failed backend call (the
         # REST tools wrapper) reports the backend's status in request.state.audit_status_code. Over SSE an MCP tools/call
         # POST is answered 202 before the tool runs, so it is "accepted"; FastMCP's audit middleware
-        # (external_contract.validation_error_middleware) writes the call's real outcome.
+        # (tool_errors.validation_error_middleware) writes the call's real outcome.
         reported = state.get("audit_status_code") if isinstance(state, dict) else getattr(state, "audit_status_code", None)
         if isinstance(reported, int):
             status_code = reported

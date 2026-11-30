@@ -21,6 +21,9 @@ from fastmcp.exceptions import ToolError
 
 from src.security.output_sanitizer import OutputSanitizer
 
+# the whole file tests the dormant external path (AC-ETDI-1.0.436 moved to Phase 2, v0.275)
+pytestmark = pytest.mark.skip(reason="Phase 2 Client-side service: the external contract is dormant in the Admin MCP Service (ETDI v0.275, user decision B1 (a), 2026-11-30)")
+
 _POINT = str(uuid.uuid5(uuid.NAMESPACE_URL, "ch-Building Web APIs with ASP.NET Core:ch38"))
 assert _POINT.startswith("af03ca38-")
 # the fixture's hydrate id, a real V005-shaped point id (tests/fixtures/uss_responses_oq95.json)

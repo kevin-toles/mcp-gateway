@@ -146,6 +146,7 @@ _EXTERNAL_TOOLS = [
 ]
 
 
+@pytest.mark.skip(reason="Phase 2 Client-side service: the external contract is dormant in the Admin MCP Service (ETDI v0.275, user decision B1 (a), 2026-11-30)")
 @pytest.mark.parametrize(("tool", "kwargs", "body"), _EXTERNAL_TOOLS, ids=[t[0] for t in _EXTERNAL_TOOLS])
 async def test_no_external_tool_returns_a_listed_field_or_sends_include_internal(tool, kwargs, body):
     import importlib
@@ -203,10 +204,10 @@ _REAL_ERRORS = [
 @pytest.mark.parametrize(("status", "body", "coarse", "detail"), _REAL_ERRORS, ids=["cypher", "traverse", "400", "422"])
 def test_a_uss_rs_error_body_reaches_the_agent_coarse_with_its_text_in_the_audit_log(
         status, body, coarse, detail, tmp_path, monkeypatch):
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
 
     log = tmp_path / "audit.jsonl"
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log))
     out = external_contract.project(copy.deepcopy(body), status_code=status, tool="graph_traverse")
     assert out == {"error": coarse}
     entries = [json.loads(line) for line in log.read_text().splitlines()]
@@ -225,10 +226,10 @@ def test_the_coarse_vocabulary_follows_the_http_status():
 
 
 async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkeypatch):
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.tools import graph_traverse
 
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
     status, body, coarse, _ = _REAL_ERRORS[1]
     dispatcher = MagicMock()
     dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(body), status_code=status))
@@ -264,11 +265,11 @@ async def test_a_dispatcher_exception_fails_the_tool_with_only_the_coarse_code(e
                                                                                 monkeypatch):
     from fastmcp.exceptions import ToolError
 
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.tools import uss_ring_search
 
     log = tmp_path / "audit.jsonl"
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log))
     dispatcher = MagicMock()
     dispatcher.dispatch = AsyncMock(side_effect=exc)
     with pytest.raises(ToolError) as raised:
@@ -281,11 +282,11 @@ async def test_a_dispatcher_exception_fails_the_tool_with_only_the_coarse_code(e
 async def test_the_agent_sees_is_error_with_the_coarse_code_and_no_service_name(tmp_path, monkeypatch):
     from fastmcp import Client
 
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
 
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
     dispatcher = AsyncMock()
     dispatcher.dispatch = AsyncMock(side_effect=BackendUnavailableError("unified-search-rs", "HTTP 503"))
     server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher,
@@ -330,14 +331,14 @@ def test_an_error_audit_entry_carries_the_callers_sub_tier_tenant_and_ip(tmp_pat
     from unittest.mock import patch
 
     from src.core.config import Settings
-    from src.security import external_contract
+    from src.security import external_contract, tool_errors
     from src.security.authn import OIDCAuthMiddleware
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
     from tests.unit.security.test_authn import AUDIENCE, ISSUER, JWKS_RESPONSE, _make_token
 
     log = tmp_path / "audit.jsonl"
-    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log))
     dispatcher = AsyncMock()
     dispatcher.dispatch = AsyncMock(side_effect=BackendUnavailableError("unified-search-rs", "HTTP 503"))
     mcp = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher,

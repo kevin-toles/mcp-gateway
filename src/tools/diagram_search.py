@@ -16,7 +16,7 @@ Diagram type distribution in the collection (from 10,035 points):
 
 from src.models.schemas import DiagramSearchInput
 from src.security.output_sanitizer import OutputSanitizer
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "diagram_search"
@@ -29,7 +29,7 @@ _FILTER_OVERFETCH = 3
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def diagram_search(
         query: str,
         diagram_type: str | None = None,
@@ -80,7 +80,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "expand_taxonomy": False,  # the profile vector carries the query's meaning
         }
 
-        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        result = await dispatcher.dispatch(TOOL_NAME, payload)
         sanitized = sanitizer.sanitize(result.body)
 
         # Post-filter on diagram_type if requested, then truncate to validated.limit.
@@ -102,6 +102,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                     "diagram_type_filter": validated.diagram_type,
                 }
 
-        return external_contract.project(sanitized, collection="ascii_diagrams", status_code=result.status_code, tool=TOOL_NAME)
+        return tool_errors.checked(sanitized, collection="ascii_diagrams", status_code=result.status_code, tool=TOOL_NAME)
 
     return diagram_search

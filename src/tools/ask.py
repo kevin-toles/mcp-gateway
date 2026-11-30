@@ -11,7 +11,7 @@ signals (CRE-2); MCP JSON-RPC tool handler pattern (KB-1).
 from __future__ import annotations
 
 from src.models.schemas import HybridSearchInput
-from src.security import external_contract
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "ask"
@@ -60,7 +60,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
                     not used — facade layer returns raw dispatcher result.
     """
 
-    @external_contract.coarse_errors(TOOL_NAME)
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def ask(
         query: str,
         max_results: int = 10,
@@ -101,7 +101,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
         if validated.bloom_tier_filter is not None:
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
 
-        result = await dispatcher.dispatch("hybrid_search", external_contract.outbound(payload))
-        return external_contract.project(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
+        result = await dispatcher.dispatch("hybrid_search", payload)
+        return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return ask
