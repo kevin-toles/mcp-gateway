@@ -98,3 +98,17 @@ def test_the_rest_tool_listing_names_no_backend_host_port_or_route():
     leak = re.compile(r"https?://|localhost|127\.0\.0\.1|:\d{2,5}\b|/v1/|/api/")
     named = [t for t in tools if any(leak.search(str(v)) for v in t.values())]
     assert not named, named[:3]
+
+
+# ETDI-1.0.1790 (AC-ETDI-1.0.452, v0.267): an unknown REST tool is a coarse not_found naming no tool. Live 2026-11-29
+# (notes live-verify-446b686-2026-11-29): POST /api/v1/tools/ask → 404 "Tool 'ask' not found. Available: <every tool>".
+# Whether ask and search_in get REST routes is §9 OQ#104 — not here.
+@pytest.mark.parametrize("name", ["ask", "search_in", "no_such_tool_for_rest_test"])
+def test_an_unknown_rest_tool_is_a_coarse_not_found_naming_no_tool(name):
+    client, dispatcher = _client({})
+    resp = client.post(f"/api/v1/tools/{name}", json={"query": "fencing tokens"})
+    assert resp.status_code == 404, resp.text
+    assert resp.json() == {"error": "not_found"}, resp.text
+    for tool in ("semantic_search", "graph_query", "Available", name):
+        assert tool not in resp.text, f"{tool!r} in {resp.text!r}"
+    dispatcher.dispatch.assert_not_awaited()

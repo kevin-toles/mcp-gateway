@@ -202,11 +202,8 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
 
         route = dispatcher.get_route(tool_name)
         if route is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Tool '{tool_name}' not found. "
-                       f"Available: {', '.join(sorted(dispatcher.routes.keys()))}",
-            )
+            # AC-ETDI-1.0.452: coarse, naming no tool — neither the one asked for nor the catalogue (GET / lists names)
+            return JSONResponse(status_code=404, content={"error": "not_found"})
 
         # Preflight dependency-state check: diagnostics only
         if diagnostics:
