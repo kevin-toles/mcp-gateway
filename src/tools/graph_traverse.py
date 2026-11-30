@@ -7,6 +7,7 @@ depth (shortest) and path_types (the hop types of one shortest path), plus retur
 
 from src.models.schemas import GraphTraverseInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "graph_traverse"
@@ -53,7 +54,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         }
         if validated.relationship_types is not None:
             payload["relationship_types"] = validated.relationship_types
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
 
     return graph_traverse

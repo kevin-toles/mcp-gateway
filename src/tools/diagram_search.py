@@ -16,6 +16,7 @@ Diagram type distribution in the collection (from 10,035 points):
 
 from src.models.schemas import DiagramSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "diagram_search"
@@ -78,7 +79,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "expand_taxonomy": False,  # the profile vector carries the query's meaning
         }
 
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
         sanitized = sanitizer.sanitize(result.body)
 
         # Post-filter on diagram_type if requested, then truncate to validated.limit.
@@ -100,6 +101,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                     "diagram_type_filter": validated.diagram_type,
                 }
 
-        return sanitized
+        return external_contract.project(sanitized, collection="ascii_diagrams")
 
     return diagram_search

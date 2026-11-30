@@ -7,6 +7,7 @@ Callers never see or need to know internal collection routing values.
 
 from src.models.schemas import HybridSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import resolve_search_collection
 
@@ -95,7 +96,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["focus_areas"] = validated.focus_areas
         if validated.focus_keywords is not None:
             payload["focus_keywords"] = validated.focus_keywords
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
 
     return hybrid_search

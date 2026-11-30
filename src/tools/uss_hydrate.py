@@ -1,5 +1,6 @@
 """uss_hydrate — unified-search-rs :8089 POST /v1/hydrate [PENDING]."""
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "uss_hydrate"
@@ -10,6 +11,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         payload: dict = {"ids": ids}
         if collection:
             payload["collection"] = collection
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
     return uss_hydrate

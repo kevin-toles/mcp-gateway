@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from src.models.schemas import FoundationSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "foundation_search"
@@ -34,7 +35,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         payload = validated.model_dump(exclude_none=False)
         # Drop the top_k alias field — backend only accepts limit
         payload.pop("top_k", None)
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
 
     return foundation_search

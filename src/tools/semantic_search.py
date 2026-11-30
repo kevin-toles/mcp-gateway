@@ -10,6 +10,7 @@ dispatches to the semantic-search backend, and sanitizes output.
 
 from src.models.schemas import SemanticSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import resolve_search_collection
 
@@ -45,7 +46,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         payload = validated.model_dump()
         payload["limit"] = payload.pop("top_k")
         payload["min_score"] = payload.pop("threshold")
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
 
     return semantic_search

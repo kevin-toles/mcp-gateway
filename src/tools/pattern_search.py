@@ -14,6 +14,7 @@ anti-patterns, or "right way / wrong way" code examples.
 
 from src.models.schemas import PatternSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "pattern_search"
@@ -67,7 +68,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "tier_boost": True,
             "expand_taxonomy": False,
         }
-        result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
 
     return pattern_search

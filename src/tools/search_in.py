@@ -11,6 +11,7 @@ enforcement (KB-6); enum-bounded routing signals (CRE-2).
 
 from __future__ import annotations
 
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import resolve_shelf_collection
 
@@ -63,7 +64,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "expand_taxonomy": False,
         }
 
-        result = await dispatcher.dispatch("knowledge_refine", payload)
-        return result.body
+        result = await dispatcher.dispatch("knowledge_refine", external_contract.outbound(payload))
+        return external_contract.project(result.body, collection=payload.get("collection", ""))
 
     return search_in

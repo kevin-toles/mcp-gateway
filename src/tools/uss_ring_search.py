@@ -1,5 +1,6 @@
 """uss_ring_search — unified-search-rs :8089 GET /v1/search/rings [PENDING]."""
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "uss_ring_search"
@@ -35,6 +36,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["include_code_chunks"] = "true"
         if include_diagrams:
             payload["include_diagrams"] = "true"
-        result = await dispatcher.dispatch(TOOL_NAME, payload, method="GET")
-        return sanitizer.sanitize(result.body)
+        result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload), method="GET")
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
     return uss_ring_search

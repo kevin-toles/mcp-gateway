@@ -329,23 +329,28 @@ class TestToolsCallValid:
 
 class TestToolsCallResponse:
     async def test_returns_backend_body(self, mcp_server, mock_dispatcher):
+        """ETDI BEH-11.11 step 8 (v0.248): the backend's results come back in the external shape — id, content
+        type plus kept content, never the score."""
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(
-            body={"results": [{"score": 0.95, "text": "match"}]},
+            body={"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}]},
         )
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
         content_text = result.content[0].text
         body = json.loads(content_text)
-        assert body["results"][0]["score"] == 0.95
+        assert body == {"results": [{"id": "p-1", "type": "chapter", "content": "match", "granularity": "chapter"}]}
 
     async def test_output_passes_through_sanitizer(self, mcp_server, mock_dispatcher):
-        """Phase 1: sanitizer is passthrough, data unchanged."""
+        """Phase 1: the sanitizer is passthrough; what reaches the agent is the external contract's projection of
+        the sanitizer's output (BEH-11.11 step 8): a body with no results projects to an empty list."""
+        from src.security.external_contract import project
+
         original = {"data": "sensitive", "nested": {"key": "value"}}
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(body=original)
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
         body = json.loads(result.content[0].text)
-        assert body == original
+        assert body == project(original) == {"results": []}
 
     async def test_dispatches_validated_payload(self, mcp_server, mock_dispatcher):
         """Handler validates input via Pydantic before dispatch.
