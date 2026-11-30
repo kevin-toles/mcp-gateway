@@ -6,6 +6,7 @@ from src.tool_dispatcher import ToolDispatcher
 TOOL_NAME = "uss_ring_search"
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
+    @external_contract.coarse_errors(TOOL_NAME)
     async def uss_ring_search(
         q: str,
         collection: str = "",

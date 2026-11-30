@@ -15,6 +15,7 @@ def _dispatcher():
     d = MagicMock()
     result = MagicMock()
     result.body = {"results": [], "total": 0, "query": "bayesian inference"}
+    result.status_code = 200   # a DispatchResult always carries its HTTP status
     d.dispatch = AsyncMock(return_value=result)
     return d
 

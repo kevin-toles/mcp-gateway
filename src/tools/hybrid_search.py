@@ -17,6 +17,7 @@ TOOL_NAME = "hybrid_search"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @external_contract.coarse_errors(TOOL_NAME)
     async def hybrid_search(
         query: str,
         source: str = "all",

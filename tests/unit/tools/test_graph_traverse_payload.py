@@ -25,6 +25,7 @@ def _dispatcher():
     d = MagicMock()
     result = MagicMock()
     result.body = {"start_node_id": CHAPTER, "nodes": [], "total": 0}
+    result.status_code = 200   # a DispatchResult always carries its HTTP status
     d.dispatch = AsyncMock(return_value=result)
     return d
 

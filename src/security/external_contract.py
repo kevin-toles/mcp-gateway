@@ -102,6 +102,36 @@ def _audit_error(tool: str, status_code: int, coarse: str, body: Any) -> None:
         f.write(entry.to_json() + "\n")
 
 
+def coarse_errors(tool: str):
+    """Decorate a tool handler so a dispatcher exception fails the call with only its coarse code (step 8, v0.252).
+
+    BackendUnavailableError, ToolTimeoutError and CircuitOpenError name the backend service, its status or the
+    timeout; the call still fails (MCP is_error, AC-8.3) but carries only ``rate_limited`` (an HTTP 429) or
+    ``unavailable``, and the exception's message goes to the audit entry's ``error_detail``. Input validation errors
+    are the caller's own input and still raise unchanged.
+    """
+    import functools
+
+    from fastmcp.exceptions import ToolError
+
+    from src.core.errors import BackendUnavailableError, CircuitOpenError, ToolTimeoutError
+    from src.resilience.circuit_breaker import CircuitOpenError as BreakerOpenError
+
+    def wrap(handler):
+        @functools.wraps(handler)
+        async def guarded(*args, **kwargs):
+            try:
+                return await handler(*args, **kwargs)
+            except (BackendUnavailableError, ToolTimeoutError, CircuitOpenError, BreakerOpenError) as exc:
+                limited = isinstance(exc, BackendUnavailableError) and "HTTP 429" in (exc.detail or "")
+                coarse = "rate_limited" if limited else "unavailable"
+                status = 429 if limited else 504 if isinstance(exc, ToolTimeoutError) else 503
+                _audit_error(tool, status, coarse, {"exception": type(exc).__name__, "message": str(exc)})
+                raise ToolError(coarse) from None
+        return guarded
+    return wrap
+
+
 def project(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
     """The external shape of a USS-RS response body (step 8). `collection` is the request's, a content-type hint;
     an error status (or an error body with no results) becomes a coarse error, its text audit-logged."""

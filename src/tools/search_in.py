@@ -34,6 +34,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
                     not used — facade layer returns raw dispatcher result.
     """
 
+    @external_contract.coarse_errors(TOOL_NAME)
     async def search_in(
         query: str,
         source: str = "textbooks",

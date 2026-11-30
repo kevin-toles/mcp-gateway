@@ -19,6 +19,7 @@ TOOL_NAME = "knowledge_search"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @external_contract.coarse_errors(TOOL_NAME)
     async def knowledge_search(
         query: str,
         limit: int = 10,

@@ -7,6 +7,7 @@ from src.tool_dispatcher import ToolDispatcher
 TOOL_NAME = "uss_scientific_search"
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
+    @external_contract.coarse_errors(TOOL_NAME)
     async def uss_scientific_search(query: str, top_k: int | None = None, limit: int | None = None) -> dict:
         """[PENDING] Scientific/theoretical grounding search on unified-search-rs.
 

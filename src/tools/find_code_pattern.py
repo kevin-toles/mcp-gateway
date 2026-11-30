@@ -40,6 +40,7 @@ def _resolve_examples(examples: str) -> str:
 
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
+    @external_contract.coarse_errors(TOOL_NAME)
     async def find_code_pattern(query: str, examples: str = "both") -> dict:
         pattern_type = _resolve_examples(examples)
         collection = _PATTERN_COLLECTION_MAP[pattern_type]

@@ -233,3 +233,59 @@ async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkey
     out = await graph_traverse.create_handler(dispatcher, OutputSanitizer())(start_nodes=["OAuth 2 in Action:ch19"])
     assert out == {"error": coarse}
     assert "Neo4j" not in json.dumps(out) and "Lexical" not in json.dumps(out)
+
+
+# ── Dispatcher exceptions reach the agent coarse too (same bug class as AC-ETDI-1.0.430; ids from f-5) ──────────────
+# BEH-11.11 step 8 (v0.252): "an error reaches the agent as a coarse external error naming no implementation detail".
+# The dispatcher raises BackendUnavailableError ("Backend unavailable: <service> — <detail>", tool_dispatcher.py on
+# 429/502/503/504 plus connection failures), ToolTimeoutError ("Tool '<tool>' timed out after <n>s") and
+# CircuitOpenError ("Circuit open for '<backend>' — retry after <n>s"); their messages named the service. The tool call
+# still fails (is_error, AC-8.3), carrying only the coarse code; the message goes to the audit entry's error_detail.
+
+from src.core.errors import BackendUnavailableError, CircuitOpenError, ToolTimeoutError  # noqa: E402
+
+_RAISED = [
+    (BackendUnavailableError("unified-search-rs", "HTTP 503"), "unavailable", "unified-search-rs"),
+    (BackendUnavailableError("unified-search-rs", "HTTP 429"), "rate_limited", "HTTP 429"),
+    (BackendUnavailableError("unified-search-rs", "Connection refused"), "unavailable", "Connection refused"),
+    (ToolTimeoutError("uss_ring_search", 30.0), "unavailable", "timed out after 30.0s"),
+    (CircuitOpenError("unified-search-rs", 12.5), "unavailable", "Circuit open for 'unified-search-rs'"),
+]
+
+
+@pytest.mark.parametrize(("exc", "coarse", "detail"), _RAISED, ids=["503", "429", "refused", "timeout", "circuit"])
+async def test_a_dispatcher_exception_fails_the_tool_with_only_the_coarse_code(exc, coarse, detail, tmp_path,
+                                                                                monkeypatch):
+    from fastmcp.exceptions import ToolError
+
+    from src.security import external_contract
+    from src.tools import uss_ring_search
+
+    log = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(side_effect=exc)
+    with pytest.raises(ToolError) as raised:
+        await uss_ring_search.create_handler(dispatcher, OutputSanitizer())(q=FIXTURE["query"])
+    assert str(raised.value) == coarse
+    entry = json.loads(log.read_text().splitlines()[-1])
+    assert (entry["tool"], entry["error_code"]) == ("uss_ring_search", coarse) and detail in entry["error_detail"]
+
+
+async def test_the_agent_sees_is_error_with_the_coarse_code_and_no_service_name(tmp_path, monkeypatch):
+    from fastmcp import Client
+
+    from src.security import external_contract
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
+    dispatcher = AsyncMock()
+    dispatcher.dispatch = AsyncMock(side_effect=BackendUnavailableError("unified-search-rs", "HTTP 503"))
+    server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher,
+                               OutputSanitizer())
+    async with Client(server) as client:
+        result = await client.call_tool("uss_ring_search", {"q": FIXTURE["query"]}, raise_on_error=False)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert result.is_error and "unavailable" in text
+    assert "unified-search-rs" not in text and "HTTP 503" not in text and "Backend" not in text, text

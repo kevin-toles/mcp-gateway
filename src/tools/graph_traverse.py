@@ -15,6 +15,7 @@ TOOL_NAME = "graph_traverse"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @external_contract.coarse_errors(TOOL_NAME)
     async def graph_traverse(
         start_nodes: list[str],
         relationship_types: list[str] | None = None,
