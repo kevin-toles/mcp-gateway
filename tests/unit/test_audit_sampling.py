@@ -230,3 +230,44 @@ def test_the_fastmcp_middleware_hands_the_tool_result_to_the_outcome_entry(tmp_p
     asyncio.run(tool_errors.validation_error_middleware().on_call_tool(context, call_next))
     [entry] = _entries(tmp_path / "audit_errors.jsonl")
     assert entry["full"] is True and entry["full_reason"] == "empty" and entry["result"] == {"results": []}
+
+
+def _rest_route_entry(tmp_path, tool, body, status_code=200, payload=None, headers=None):
+    """One call through the real REST tools route (src.tools_rest_api) behind AuditMiddleware, the backend mocked."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from fastapi import FastAPI
+    from starlette.testclient import TestClient
+
+    from src.core.config import Settings
+    from src.security.audit import AuditMiddleware
+    from src.tool_dispatcher import ToolDispatcher
+    from src.tools_rest_api import create_tools_router
+
+    dispatcher = ToolDispatcher(Settings())
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=body, status_code=status_code, elapsed_ms=1.0))
+    if tool is None:   # a dispatched (non-handler) tool
+        from src.security.tool_errors import HANDLER_TOOLS
+
+        tool = next(n for n in sorted(dispatcher.routes) if n not in HANDLER_TOOLS and n not in
+                    {"convert_pdf", "convert_pdf_to_json", "batch_extract_metadata", "batch_enrich_metadata"})
+    log_path = tmp_path / "rest.jsonl"
+    app = FastAPI()
+    app.include_router(create_tools_router(dispatcher))
+    app.add_middleware(AuditMiddleware, log_path=str(log_path))
+    TestClient(app).post(f"/api/v1/tools/{tool}", json=payload or {}, headers=headers or {})
+    [entry] = _entries(log_path)
+    return entry
+
+
+def test_the_rest_routes_handler_tool_hands_its_arguments_and_result_to_the_full_entry(tmp_path, audit_settings):
+    entry = _rest_route_entry(tmp_path, "hybrid_search", {"results": []}, payload={"query": "REST vs gRPC"})
+    assert entry["full"] is True and entry["full_reason"] == "empty"
+    assert entry["input"]["query"] == "REST vs gRPC" and entry["result"] == {"results": []}
+
+
+def test_the_rest_routes_dispatched_tool_hands_its_result_to_the_full_entry(tmp_path, audit_settings):
+    entry = _rest_route_entry(tmp_path, None, {"error": "backend returned HTTP 422"}, status_code=422,
+                              payload={"password": "p-test-not-real"})
+    assert entry["full"] is True and entry["full_reason"] == "error"
+    assert entry["result"] == {"error": "backend returned HTTP 422"} and entry["input"] == {"password": "[REDACTED]"}
