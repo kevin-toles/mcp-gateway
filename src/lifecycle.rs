@@ -150,6 +150,16 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 None => entry,
             };
 
+            // Request-driven lifecycle: watch a non-self-reporting service's open requests on EVERY pass, not only
+            // once it is due. A request that opened and finished while the service was not yet due was never seen, so
+            // its finish never restarted the idle clock (2026-11-30 23:11:19Z: COS stopped 635 s after book 151's
+            // start, 233 s after it finished). `held`: skip this pass's demotion.
+            let held = !entry.self_reports
+                && entry.last_request.is_some()
+                && request_in_flight(&registry, &entry).await;
+            // a finish just restarted the clock
+            let entry = registry.get(&entry.name).unwrap_or(entry);
+
             // RS-5: Hot→Warm check
             if entry.tier == ActivationTier::Hot {
                 // If last_request is None the service was just promoted and has
@@ -165,7 +175,7 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 let effective_hot_timeout = entry.hot_idle_timeout_secs.min(hot_timeout);
                 // ETDI BEH-12.06 step 2: a self-reporting service keeps reporting while a request is open, so the
                 // lsof open-connection rule does not apply to it.
-                if idle_secs >= effective_hot_timeout && !entry.self_reports && request_in_flight(&registry, &entry).await {
+                if idle_secs >= effective_hot_timeout && held {
                     continue;
                 }
                 if idle_secs >= effective_hot_timeout {
@@ -197,9 +207,7 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                     };
 
                     let effective_warm_timeout = current.warm_idle_timeout_secs.min(warm_timeout);
-                    if idle_secs >= effective_warm_timeout && !current.self_reports
-                        && request_in_flight(&registry, &current).await
-                    {
+                    if idle_secs >= effective_warm_timeout && held {
                         continue;
                     }
                     if idle_secs >= effective_warm_timeout {
