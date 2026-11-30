@@ -73,11 +73,14 @@ class DispatchRoute:
         base_url: Backend service origin (e.g. ``http://localhost:8081``).
         path:     API path on that service  (e.g. ``/v1/search``).
         timeout:  Per-tool timeout in seconds (default 30).
+        method:   The backend route's HTTP method (default ``POST``).
     """
 
     base_url: str
     path: str
     timeout: float | None = SLA_TIMEOUT
+    # AC-ETDI-1.0.465: the backend route's own HTTP method; dispatch uses it when the caller names none
+    method: str = "POST"
 
 
 @dataclass
@@ -250,6 +253,7 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "a2a_get_task": DispatchRoute(
             base_url=settings.AI_AGENTS_URL,
             path="/a2a/v1/tasks",  # /{task_id} appended at dispatch time
+            method="GET",
         ),
         "a2a_cancel_task": DispatchRoute(
             base_url=settings.AI_AGENTS_URL,
@@ -370,6 +374,7 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "cms_get_metrics": DispatchRoute(
             base_url=settings.CONTEXT_MANAGEMENT_URL,
             path="/v1/context/metrics",
+            method="GET",
         ),
         "cms_validate": DispatchRoute(
             base_url=settings.CONTEXT_MANAGEMENT_URL,
@@ -439,11 +444,13 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "sa_get_fitness_functions": DispatchRoute(
             base_url=settings.STRUCT_ANALYZER_URL,
             path="/v1/fitness/functions",
+            method="GET",
         ),
         # ── Pending: unified-search-rs (Rust :8089) ────────────────────
         "uss_ring_search": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/search/rings",
+            method="GET",
         ),
         "uss_scientific_search": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
@@ -770,7 +777,7 @@ class ToolDispatcher:
         tool_name: str,
         payload: dict,
         *,
-        method: str = "POST",
+        method: str | None = None,
         path_override: str | None = None,
         request_headers: dict | None = None,
     ) -> DispatchResult:
@@ -782,7 +789,7 @@ class ToolDispatcher:
         Args:
             tool_name: Registered tool name from the route table.
             payload: JSON-serializable request body (ignored for GET).
-            method: HTTP method — ``"POST"`` (default) or ``"GET"``.
+            method: HTTP method — ``"POST"`` or ``"GET"``; None (default) uses the route's declared method.
             path_override: If given, replaces the route's default path.
 
         Returns:
@@ -807,6 +814,7 @@ class ToolDispatcher:
         route = self.get_route(tool_name)
         if route is None:
             raise ValueError(f"Unknown tool: {tool_name}")
+        method = method or route.method   # AC-ETDI-1.0.465: the route's declared method unless the caller names one
 
         path = path_override or route.path
         url = f"{route.base_url}{path}"
@@ -983,7 +991,7 @@ class ToolDispatcher:
         tool_name: str,
         payload: dict,
         *,
-        method: str = "POST",
+        method: str | None = None,
         params: dict | None = None,
     ):
         """Dispatch and yield raw SSE lines from a streaming backend response.
@@ -997,6 +1005,7 @@ class ToolDispatcher:
         route = self.get_route(tool_name)
         if route is None:
             raise ValueError(f"Unknown tool: {tool_name}")
+        method = method or route.method   # AC-ETDI-1.0.465
 
         url = f"{route.base_url}{route.path}"
         service_name = _TOOL_SERVICE_NAMES.get(tool_name, tool_name)

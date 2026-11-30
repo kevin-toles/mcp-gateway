@@ -258,3 +258,46 @@ def test_a_backend_still_unhealthy_after_the_wake_is_a_coarse_unavailable(monkey
         dispatcher.dispatch.assert_not_awaited()
     finally:
         shim.shutdown()
+
+
+# ETDI-1.0.1839 (AC-ETDI-1.0.465, v0.285): the REST route uses each route's declared HTTP method, and the wrapper answers
+# with the backend's error status. Live 2026-11-30 (notes live-verify-3129088-2026-11-30): REST cms_get_metrics → CMS
+# 405 "Method Not Allowed" (CMS serves GET /v1/context/metrics) inside a 200 wrapper. A mock transport is the backend,
+# so the method the gateway really sends is seen.
+import httpx as _httpx
+
+
+def _real_dispatch_client(backend):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.core.config import Settings
+    from src.tool_dispatcher import ToolDispatcher
+
+    dispatcher = ToolDispatcher(Settings())
+    dispatcher._client = _httpx.AsyncClient(transport=_httpx.MockTransport(backend))
+    app = FastAPI()
+    app.include_router(create_tools_router(dispatcher))
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_a_get_routed_tool_reaches_its_backend_by_get_over_rest():
+    seen = []
+
+    def cms(request):
+        seen.append((request.method, request.url.path))
+        if request.method != "GET":
+            return _httpx.Response(405, json={"detail": "Method Not Allowed"})
+        return _httpx.Response(200, json={"segments": 0})
+
+    resp = _real_dispatch_client(cms).post("/api/v1/tools/cms_get_metrics", json={"conversation_id": ""})
+    assert seen == [("GET", "/v1/context/metrics")], seen
+    assert resp.status_code == 200 and resp.json()["body"] == {"segments": 0}, resp.text
+
+
+def test_a_backend_405_comes_back_as_an_error_not_a_200_wrapper():
+    def refuses(request):
+        return _httpx.Response(405, json={"detail": "Method Not Allowed"})
+
+    resp = _real_dispatch_client(refuses).post("/api/v1/tools/cms_get_metrics", json={"conversation_id": ""})
+    assert resp.status_code == 405, resp.text

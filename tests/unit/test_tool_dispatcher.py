@@ -107,8 +107,10 @@ class TestDispatchRouting:
 
         await dispatcher.dispatch(tool_name, {"input": "data"})
         expected_url = f"{expected['base_url']}{expected['path']}"
-        assert captured_request["url"] == expected_url
-        assert captured_request["method"] == "POST"
+        # AC-ETDI-1.0.465 (v0.285): each route's declared method (POST unless the backend route is GET); a GET sends the
+        # payload as its query string, so the URL is compared without it
+        assert captured_request["url"].split("?")[0] == expected_url
+        assert captured_request["method"] == dispatcher.get_route(tool_name).method
 
     @pytest.mark.asyncio
     async def test_dispatch_sends_payload_as_json_body(self, dispatcher):

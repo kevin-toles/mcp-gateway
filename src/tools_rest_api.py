@@ -269,10 +269,9 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             }
 
         try:
-            result = await dispatcher.dispatch(
+            result = await dispatcher.dispatch(   # AC-ETDI-1.0.465: the route's declared method
                 tool_name=tool_name,
                 payload=payload,
-                method="POST",
             )
         except Exception as exc:
             logger.exception("Tool dispatch failed for %s", tool_name)
@@ -282,11 +281,13 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             ) from exc
 
         request.state.audit_status_code = result.status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
-        return {
+        wrapper = {
             "tool": tool_name,
             "status_code": result.status_code,
             "body": result.body,
             "elapsed_ms": result.elapsed_ms,
         }
+        # AC-ETDI-1.0.465: a backend error answers with its own status, never a 200 wrapper around it
+        return JSONResponse(status_code=result.status_code if result.status_code >= 400 else 200, content=wrapper)
 
     return router
