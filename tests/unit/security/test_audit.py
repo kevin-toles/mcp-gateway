@@ -562,3 +562,59 @@ async def test_a_failed_backend_calls_detail_and_outcome_entries_share_one_reque
         assert detail["request_id"] and detail["request_id"] == outcome["request_id"], (detail, outcome)
         assert detail["error_detail"] and outcome["status"] == "error"
     assert details[0]["request_id"] != details[1]["request_id"]
+
+
+# ETDI-1.0.1786 (AC-ETDI-1.0.451, v0.265; orchestrator 2026-11-29): EVERY audit entry carries a non-empty request id —
+# AuditMiddleware's own entries included (they read an x-request-id header nothing sets, so all were "") — and on the
+# REST route a failed backend call's middleware, detail and outcome entries join on the HTTP request's id.
+class TestEveryAuditEntryHasARequestId:
+    def test_an_entry_created_without_an_id_still_gets_one(self) -> None:
+        a = create_audit_entry(tenant_id="t", actor_sub="s", tier="x", source_ip="ip", tool="t", input_data={},
+                               status="success", status_code=200, latency_ms=0.0)
+        b = create_audit_entry(tenant_id="t", actor_sub="s", tier="x", source_ip="ip", tool="t", input_data={},
+                               status="success", status_code=200, latency_ms=0.0)
+        assert a.request_id and b.request_id and a.request_id != b.request_id
+
+    def test_an_http_request_entry_has_its_own_non_empty_request_id(self, tmp_path) -> None:
+        from fastapi import FastAPI
+        from starlette.testclient import TestClient
+
+        log_path = tmp_path / "audit.jsonl"
+        app = FastAPI()
+        app.add_middleware(AuditMiddleware, log_path=str(log_path))
+
+        @app.get("/metrics/")
+        async def metrics():
+            return {}
+
+        client = TestClient(app)
+        client.get("/metrics/")
+        client.get("/metrics/")
+        ids = [json.loads(line)["request_id"] for line in log_path.read_text().splitlines()]
+        assert len(ids) == 2 and all(ids) and ids[0] != ids[1], ids
+
+    def test_a_failed_rest_call_joins_its_middleware_and_detail_entries_on_one_id(self, tmp_path, monkeypatch) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+
+        from fastapi import FastAPI
+        from starlette.testclient import TestClient
+
+        from src.core.config import Settings
+        from src.security import external_contract
+        from src.tool_dispatcher import ToolDispatcher
+        from src.tools_rest_api import create_tools_router
+
+        log_path = tmp_path / "audit.jsonl"
+        monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log_path))
+        dispatcher = ToolDispatcher(Settings())
+        dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"error": "backend returned HTTP 422", "detail": "x"},
+                                                               status_code=422, elapsed_ms=1.0))
+        app = FastAPI()
+        app.include_router(create_tools_router(dispatcher))
+        app.add_middleware(AuditMiddleware, log_path=str(log_path))
+        TestClient(app).post("/api/v1/tools/semantic_search", json={"query": "fencing tokens"})
+        entries = [json.loads(line) for line in log_path.read_text().splitlines()]
+        by_tool = {e["tool"]: e for e in entries}
+        middleware, detail = by_tool["/api/v1/tools/semantic_search"], by_tool["semantic_search"]
+        assert middleware["request_id"] and middleware["request_id"] == detail["request_id"], entries
+        assert middleware["status"] == "error"

@@ -88,9 +88,12 @@ def coarse_error(status_code: int) -> str:
 _CALL_REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("call_request_id", default="")
 
 
-def begin_call() -> contextvars.Token:
-    """Give the tool call now starting its own request id; reset with ``end_call``."""
-    return _CALL_REQUEST_ID.set(uuid.uuid4().hex)
+def begin_call(reuse: bool = False) -> contextvars.Token:
+    """Give the tool call now starting its request id; reset with ``end_call``. ``reuse`` keeps the id already set by
+    the HTTP request serving it (the REST route, so the middleware's entry joins too). An MCP call never reuses: over
+    SSE every tool runs inside the long-lived stream request, whose id would then be shared by a whole session."""
+    current = _CALL_REQUEST_ID.get()
+    return _CALL_REQUEST_ID.set(current if reuse and current else uuid.uuid4().hex)
 
 
 def end_call(token: contextvars.Token) -> None:

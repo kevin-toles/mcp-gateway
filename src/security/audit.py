@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -164,7 +165,8 @@ def create_audit_entry(
         status_code=status_code,
         error_code=error_code,
         tokens_consumed=tokens_consumed,
-        request_id=request_id if request_id is not None else ctx.request_id,
+        # AC-ETDI-1.0.451: never "" — an entry with no id from its caller gets its own
+        request_id=(request_id if request_id is not None else ctx.request_id) or uuid.uuid4().hex,
         parent_request_id=parent_request_id if parent_request_id is not None else ctx.parent_request_id,
         agent_depth=agent_depth if agent_depth is not None else ctx.agent_depth,
         security_flags=security_flags if security_flags is not None else ctx.security_flags,
@@ -297,21 +299,29 @@ class AuditMiddleware:
         if path.startswith(_MCP_PREFIX) and scope.get("method") == "POST":
             receive, tool, input_data = await _read_jsonrpc(receive, path)
 
+        # AC-ETDI-1.0.451: every entry carries a non-empty request id; the request's id is set for everything it runs,
+        # so the REST route's detail and outcome entries join this one
+        from src.security import external_contract
+
+        request_id = uuid.uuid4().hex
+        id_token = external_contract._CALL_REQUEST_ID.set(request_id)
         start = time.monotonic()
         status_code = 500
-        request_id = ""
 
         async def send_wrapper(message: Any) -> None:
             nonlocal status_code, request_id
             if message["type"] == "http.response.start":
                 status_code = message.get("status", 500)
                 for name, value in message.get("headers", []):
-                    if name.lower() == b"x-request-id":
+                    if name.lower() == b"x-request-id" and value:
                         request_id = value.decode()
                         break
             await send(message)
 
-        await self.app(scope, receive, send_wrapper)
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            external_contract._CALL_REQUEST_ID.reset(id_token)
         latency_ms = (time.monotonic() - start) * 1000
 
         header_dict = {name.lower(): value for name, value in scope.get("headers", [])}

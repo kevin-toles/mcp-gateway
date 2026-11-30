@@ -135,7 +135,7 @@ async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: di
     import importlib
 
     handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
-    token = external_contract.begin_call()   # AC-ETDI-1.0.451: this call's audit entries share one request id
+    token = external_contract.begin_call(reuse=True)   # AC-ETDI-1.0.451: one id with the HTTP request's own entry
     try:
         return await _run_external(handler, tool_name, payload)
     finally:
