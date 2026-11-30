@@ -9,6 +9,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     @external_contract.coarse_errors(TOOL_NAME)
     async def uss_hydrate(ids: list[str], collection: str = "") -> dict:
         """[PENDING] Retrieve full chunk content by vector IDs on unified-search-rs."""
+        external_contract.refuse_raw_point_ids(ids, TOOL_NAME)  # A3 (ii): no computable point ids (OQ#96 (b) pending)
         payload: dict = {"ids": ids}
         if collection:
             payload["collection"] = collection

@@ -138,7 +138,9 @@ _EXTERNAL_TOOLS = [
     ("diagram_search", {"query": FIXTURE["query"]}, "hybrid"),
     ("foundation_search", {"query": FIXTURE["query"]}, "hybrid"),
     ("uss_scientific_search", {"query": FIXTURE["query"]}, "hybrid"),
-    ("uss_hydrate", {"ids": [FIXTURE["hydrate"]["items"][0]["chunk_id"]]}, "hydrate"),
+    # the fixture's chunk_id is a raw point id, which the external path now refuses (A3 (ii),
+    # test_external_hydrate_refuses_point_ids.py); a non-point id still reaches the (mocked) backend, so the projection runs
+    ("uss_hydrate", {"ids": ["not-a-point-id"]}, "hydrate"),
     ("graph_traverse", {"start_nodes": [FIXTURE["traverse"]["start_node_id"]]}, "traverse"),
     ("uss_graph_traverse", {"start_node": FIXTURE["traverse"]["start_node_id"]}, "traverse"),
 ]

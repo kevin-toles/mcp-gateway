@@ -21,6 +21,7 @@ cap plus result cap values (step 10).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 # Request keys that never leave the gateway (step 8: `include_internal` retires from the external path).
@@ -148,6 +149,24 @@ def coarse_errors(tool: str):
                 raise ToolError(coarse) from None
         return guarded
     return wrap
+
+
+_RAW_POINT_ID = re.compile(
+    r"^(?:[a-z0-9_]+_)?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$", re.I)
+
+
+def refuse_raw_point_ids(ids: list[str], tool: str) -> None:
+    """Fail the call ``invalid_request`` when any id is a raw Qdrant point id (A3 (ii), user decision 2026-11-29).
+
+    Point ids are uuid5 of the tier key (BEH-08.02 step 2), so they are computable; until the opaque-id table of §9
+    OQ#96 (b) exists the external path accepts none — bare, or ``{collection}_{point id}`` (the forms USS-RS
+    ``/v1/hydrate`` resolves). Qdrant point ids are UUIDs or unsigned integers. What was refused is audit-logged."""
+    from fastmcp.exceptions import ToolError
+
+    raw = [i for i in ids if isinstance(i, str) and _RAW_POINT_ID.match(i.strip())]
+    if raw:
+        _audit_error(tool, 400, "invalid_request", {"refused": "raw point id on the external path", "ids": raw})
+        raise ToolError("invalid_request")
 
 
 def project(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
