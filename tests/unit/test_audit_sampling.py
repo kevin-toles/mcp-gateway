@@ -40,3 +40,193 @@ def test_audit_sampling_settings_read_the_gateway_env_prefix(monkeypatch):
     assert s.AUDIT_FULL_SAMPLE_RATE == 0.25
     assert s.AUDIT_FULL_ON_ERROR_OR_EMPTY is False
     assert s.AUDIT_TRACE_ON_REQUEST is False
+
+
+# ── shared: a small app behind AuditMiddleware, and the MCP outcome writer ──
+
+
+def _middleware_app(log_path):
+    """Routes shaped like the REST tools route: it reports the backend's status, result and arguments on request.state."""
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from src.security.audit import AuditMiddleware
+
+    def tool(body, status=200):
+        async def endpoint(request):
+            request.state.audit_status_code = status
+            request.state.audit_input = {"query": "REST vs gRPC", "api_key": "sk-test-not-real"}
+            request.state.audit_result = body
+            return JSONResponse({"body": body}, status_code=status)
+        return endpoint
+
+    async def plain(request):
+        return JSONResponse({"ok": True})
+
+    app = Starlette(routes=[
+        Route("/v1/tools/ok", tool({"results": [{"id": "ch-1", "score": 0.91}]}), methods=["POST"]),
+        Route("/v1/tools/empty", tool({"results": []}), methods=["POST"]),
+        Route("/v1/tools/fail", tool({"error": "upstream said no"}, status=503), methods=["POST"]),
+        Route("/health", plain), Route("/metrics", plain), Route("/metrics/", plain),
+    ])
+    return AuditMiddleware(app, log_path=str(log_path))
+
+
+def _entries(path):
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def _post(log_path, route, headers=None):
+    from starlette.testclient import TestClient
+
+    TestClient(_middleware_app(log_path)).post(route, headers=headers or {})
+    [entry] = _entries(log_path)
+    return entry
+
+
+@pytest.fixture
+def audit_settings(monkeypatch):
+    """The live settings object at the decided defaults; a test changes one value at a time."""
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "AUDIT_FULL_SAMPLE_RATE", 0.0)
+    monkeypatch.setattr(settings, "AUDIT_FULL_ON_ERROR_OR_EMPTY", True)
+    monkeypatch.setattr(settings, "AUDIT_TRACE_ON_REQUEST", True)
+    return settings
+
+
+def _mcp_request(monkeypatch, headers=()):
+    """FastMCP's current HTTP request for an MCP tool call: its POST /mcp/messages/."""
+    import fastmcp.server.dependencies
+    from starlette.requests import Request
+
+    request = Request({"type": "http", "method": "POST", "path": "/mcp/messages/", "query_string": b"session_id=s1",
+                       "headers": [(k.encode(), v.encode()) for k, v in headers], "client": ("10.0.0.7", 5555),
+                       "state": {}})
+    monkeypatch.setattr(fastmcp.server.dependencies, "get_http_request", lambda: request)
+
+
+def _mcp_outcome(tmp_path, result=None, coarse=None):
+    """Write one MCP tool call's outcome entry, as the FastMCP middleware does, and return it."""
+    from src.security import tool_errors
+
+    tool_errors._audit_outcome("hybrid_search", {"query": "REST vs gRPC", "token": "t-test-not-real"}, coarse,
+                               ("s1", "7"), result=result)
+    [entry] = _entries(tmp_path / "audit_errors.jsonl")
+    return entry
+
+
+class _ToolResult:
+    """The shape of FastMCP's ToolResult that the outcome writer reads."""
+
+    def __init__(self, structured):
+        self.structured_content = structured
+        self.content = []
+        self.is_error = False
+
+
+# ── .1956: when a call writes its full entry ────────────────────────────
+
+
+def test_a_plain_success_writes_only_its_summary(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/ok")
+    assert entry["full"] is False
+    assert "result" not in entry and "input" not in entry and "full_reason" not in entry
+    assert len(entry["input_hash"]) == 64 and entry["input_summary"].startswith("keys=")
+
+
+def test_an_errored_call_writes_its_full_entry(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/fail")
+    assert entry["status"] == "error"
+    assert entry["full"] is True and entry["full_reason"] == "error"
+    assert entry["result"] == {"error": "upstream said no"}
+
+
+def test_an_empty_call_writes_its_full_entry(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/empty")
+    assert entry["full"] is True and entry["full_reason"] == "empty"
+    assert entry["result"] == {"results": []}
+
+
+def test_the_full_entry_carries_the_arguments_with_secret_values_redacted(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/fail")
+    assert entry["input"] == {"query": "REST vs gRPC", "api_key": "[REDACTED]"}
+    assert "sk-test-not-real" not in json.dumps(entry)
+
+
+def test_errors_and_empties_write_only_a_summary_when_that_rule_is_off(tmp_path, audit_settings):
+    audit_settings.AUDIT_FULL_ON_ERROR_OR_EMPTY = False
+    assert _post(tmp_path / "a.jsonl", "/v1/tools/fail")["full"] is False
+    assert _post(tmp_path / "b.jsonl", "/v1/tools/empty")["full"] is False
+
+
+def test_an_admin_trace_flag_writes_the_full_entry_of_a_plain_success(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/ok", headers={"X-Audit-Trace": "true"})
+    assert entry["full"] is True and entry["full_reason"] == "trace"
+    assert entry["result"] == {"results": [{"id": "ch-1", "score": 0.91}]}
+
+
+def test_the_trace_flag_is_ignored_when_trace_on_request_is_off(tmp_path, audit_settings):
+    audit_settings.AUDIT_TRACE_ON_REQUEST = False
+    assert _post(tmp_path / "a.jsonl", "/v1/tools/ok", headers={"X-Audit-Trace": "true"})["full"] is False
+
+
+def test_a_trace_flag_that_is_not_true_is_no_flag(tmp_path, audit_settings):
+    assert _post(tmp_path / "a.jsonl", "/v1/tools/ok", headers={"X-Audit-Trace": "no"})["full"] is False
+
+
+def test_sample_rate_one_writes_every_calls_full_entry(tmp_path, audit_settings):
+    audit_settings.AUDIT_FULL_SAMPLE_RATE = 1.0
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/ok")
+    assert entry["full"] is True and entry["full_reason"] == "sample"
+
+
+def test_an_mcp_plain_success_writes_only_its_summary(tmp_path, audit_settings, monkeypatch):
+    _mcp_request(monkeypatch)
+    entry = _mcp_outcome(tmp_path, result=_ToolResult({"results": [{"id": "ch-1"}]}))
+    assert entry["status"] == "success" and entry["full"] is False and "result" not in entry
+
+
+def test_an_mcp_errored_call_writes_its_full_entry(tmp_path, audit_settings, monkeypatch):
+    _mcp_request(monkeypatch)
+    entry = _mcp_outcome(tmp_path, coarse="unavailable")
+    assert entry["full"] is True and entry["full_reason"] == "error"
+    assert entry["input"] == {"query": "REST vs gRPC", "token": "[REDACTED]"}
+
+
+def test_an_mcp_empty_call_writes_its_full_entry(tmp_path, audit_settings, monkeypatch):
+    _mcp_request(monkeypatch)
+    entry = _mcp_outcome(tmp_path, result=_ToolResult({"results": []}))
+    assert entry["full"] is True and entry["full_reason"] == "empty" and entry["result"] == {"results": []}
+
+
+def test_an_mcp_trace_flag_writes_the_full_entry(tmp_path, audit_settings, monkeypatch):
+    _mcp_request(monkeypatch, headers=[("x-audit-trace", "1")])
+    entry = _mcp_outcome(tmp_path, result=_ToolResult({"results": [{"id": "ch-1"}]}))
+    assert entry["full"] is True and entry["full_reason"] == "trace"
+
+
+def test_mcp_sample_rate_one_writes_every_calls_full_entry(tmp_path, audit_settings, monkeypatch):
+    audit_settings.AUDIT_FULL_SAMPLE_RATE = 1.0
+    _mcp_request(monkeypatch)
+    entry = _mcp_outcome(tmp_path, result=_ToolResult({"results": [{"id": "ch-1"}]}))
+    assert entry["full"] is True and entry["full_reason"] == "sample"
+
+
+def test_the_fastmcp_middleware_hands_the_tool_result_to_the_outcome_entry(tmp_path, audit_settings, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from src.security import tool_errors
+
+    _mcp_request(monkeypatch)
+    context = SimpleNamespace(message=SimpleNamespace(name="hybrid_search", arguments={"query": "REST vs gRPC"}),
+                              fastmcp_context=SimpleNamespace(request_id="7"))
+
+    async def call_next(_context):
+        return _ToolResult({"results": []})
+
+    asyncio.run(tool_errors.validation_error_middleware().on_call_tool(context, call_next))
+    [entry] = _entries(tmp_path / "audit_errors.jsonl")
+    assert entry["full"] is True and entry["full_reason"] == "empty" and entry["result"] == {"results": []}
