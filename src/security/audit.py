@@ -111,6 +111,10 @@ class AuditEntry:
     # A backend error's own text, kept here and never sent to the agent (ETDI BEH-11.11 step 8, v0.252)
     error_detail: str | None = None
 
+    # AC-ETDI-1.0.451 (v0.266): an MCP call's HTTP "accepted" entry and its outcome entry join on these two
+    mcp_session_id: str | None = None
+    jsonrpc_id: str | None = None
+
     def to_json(self) -> str:
         """Serialize to a single-line JSON string (JSONL-safe)."""
         return json.dumps(asdict(self), separators=(",", ":"), default=str)
@@ -148,6 +152,8 @@ def create_audit_entry(
     parent_request_id: str | None = None,
     agent_depth: int | None = None,
     security_flags: list[str] | None = None,
+    mcp_session_id: str | None = None,
+    jsonrpc_id: str | None = None,
 ) -> AuditEntry:
     """Factory for ``AuditEntry`` with auto-hashing and timestamp."""
     ctx = context or AuditContext()
@@ -170,6 +176,8 @@ def create_audit_entry(
         parent_request_id=parent_request_id if parent_request_id is not None else ctx.parent_request_id,
         agent_depth=agent_depth if agent_depth is not None else ctx.agent_depth,
         security_flags=security_flags if security_flags is not None else ctx.security_flags,
+        mcp_session_id=mcp_session_id,
+        jsonrpc_id=jsonrpc_id,
     )
 
 
@@ -229,11 +237,12 @@ class AuditServiceForwarder:
             await f.write(entry.to_json() + "\n")
 
 
-async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict]:
+async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict, str | None]:
     """Buffer a request body, returning a receive that replays it plus the audited tool label and input.
 
     ``tools/call`` → ``mcp:tools/call:<name>`` with its ``arguments``; another JSON-RPC method → ``mcp:<method>`` with
-    its ``params``; a body that is not JSON-RPC → the path with no input.
+    its ``params``; a body that is not JSON-RPC → the path with no input. Last, the message's JSON-RPC id (as a
+    string; None for a notification or a non-JSON-RPC body).
     """
     chunks: list[bytes] = []
     while True:
@@ -257,7 +266,8 @@ async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict]:
     try:
         rpc = json.loads(body)
     except ValueError:
-        return replay, tool, input_data
+        return replay, tool, input_data, None
+    rpc_id = str(rpc["id"]) if isinstance(rpc, dict) and rpc.get("id") is not None else None
     if isinstance(rpc, dict) and isinstance(rpc.get("method"), str):
         params = rpc.get("params") if isinstance(rpc.get("params"), dict) else {}
         if rpc["method"] == "tools/call":
@@ -265,7 +275,7 @@ async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict]:
             input_data = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         else:
             tool, input_data = f"mcp:{rpc['method']}", params
-    return replay, tool, input_data
+    return replay, tool, input_data, rpc_id
 
 
 # ── AuditMiddleware ─────────────────────────────────────────────────────
@@ -295,9 +305,10 @@ class AuditMiddleware:
         # An MCP tool call is a JSON-RPC POST to /mcp/messages/: read its body once, replay it to the app, and
         # audit the method plus tool name (arguments hashed, AC-7.3). The SSE stream (GET) passes untouched and is
         # audited when it closes; this middleware is raw ASGI, so streaming is unaffected.
-        tool, input_data = path, None
+        tool, input_data, rpc_id, mcp_session = path, None, None, None
         if path.startswith(_MCP_PREFIX) and scope.get("method") == "POST":
-            receive, tool, input_data = await _read_jsonrpc(receive, path)
+            receive, tool, input_data, rpc_id = await _read_jsonrpc(receive, path)
+            mcp_session = (parse_qs(scope.get("query_string", b"").decode()).get("session_id") or [None])[0]
 
         # AC-ETDI-1.0.451: every entry carries a non-empty request id; the request's id is set for everything it runs,
         # so the REST route's detail and outcome entries join this one
@@ -355,6 +366,8 @@ class AuditMiddleware:
             status_code=status_code,
             latency_ms=round(latency_ms, 2),
             context=AuditContext(request_id=request_id),
+            mcp_session_id=mcp_session,
+            jsonrpc_id=rpc_id,
         )
 
         log_path = Path(self.log_path)

@@ -158,7 +158,25 @@ def _validation_text(exc: Any) -> str:
     return "\n".join(lines)
 
 
-def _audit_outcome(tool: str, arguments: dict, coarse: str | None) -> None:
+def _mcp_message_ids(context: Any) -> tuple[str | None, str | None]:
+    """(MCP session id, JSON-RPC message id) of the call being served (AC-ETDI-1.0.451, v0.266): the session id is the
+    one the POST /mcp/messages/ carried (FastMCP's own session_id is a generated id on SSE, so it would not match the
+    HTTP entry); the message id is FastMCP's request id, the JSON-RPC id."""
+    session = rpc_id = None
+    try:
+        from fastmcp.server.dependencies import get_http_request
+
+        session = get_http_request().query_params.get("session_id")
+    except Exception:
+        pass
+    try:
+        rpc_id = context.fastmcp_context.request_id
+    except Exception:
+        pass
+    return session, rpc_id
+
+
+def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = (None, None)) -> None:
     """The real outcome of one MCP tool call (AC-ETDI-1.0.451): ``mcp:tools/call:<tool>`` with status success, or error
     plus its coarse code; arguments hashed like every audit entry. The HTTP POST that carried it is only "accepted"."""
     from pathlib import Path
@@ -170,7 +188,8 @@ def _audit_outcome(tool: str, arguments: dict, coarse: str | None) -> None:
                                input_data=arguments if isinstance(arguments, dict) else {},
                                status="error" if coarse else "success",
                                status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
-                               error_code=coarse, context=_request_context())
+                               error_code=coarse, context=_request_context(),
+                               mcp_session_id=ids[0], jsonrpc_id=ids[1])
     path = Path(_audit_log_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
@@ -208,6 +227,7 @@ def validation_error_middleware():
                 end_call(token)
 
         async def _call(self, context, call_next, name, arguments):
+            ids = _mcp_message_ids(context)
             try:
                 result = await call_next(context)
             except Exception as exc:
@@ -215,13 +235,13 @@ def validation_error_middleware():
                 # fastmcp 3.4.7 as fastmcp.exceptions.ValidationError, the pydantic error as its cause
                 invalid = _pydantic_cause(exc, ValidationError)
                 if invalid is not None:
-                    _audit_outcome(name, arguments, "invalid_request")
+                    _audit_outcome(name, arguments, "invalid_request", ids)
                     raise ToolError(_validation_text(invalid)) from None
                 coarse = str(exc) if isinstance(exc, ToolError) and str(exc) in COARSE_HTTP_STATUS else "internal_error"
-                _audit_outcome(name, arguments, coarse)
+                _audit_outcome(name, arguments, coarse, ids)
                 raise
             failed = bool(getattr(result, "is_error", False))
-            _audit_outcome(name, arguments, "internal_error" if failed else None)
+            _audit_outcome(name, arguments, "internal_error" if failed else None, ids)
             return result
 
     return _CleanValidationErrors()

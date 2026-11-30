@@ -618,3 +618,67 @@ class TestEveryAuditEntryHasARequestId:
         middleware, detail = by_tool["/api/v1/tools/semantic_search"], by_tool["semantic_search"]
         assert middleware["request_id"] and middleware["request_id"] == detail["request_id"], entries
         assert middleware["status"] == "error"
+
+
+# ETDI-1.0.1788 (AC-ETDI-1.0.451 reopened, v0.266): over SSE a tools/call's HTTP "accepted" entry has its own non-empty
+# request id (never the call's), and it plus the call's outcome entry both record the MCP session id plus the JSON-RPC
+# message id, so the two join on (session, message). Real gateway MCP server over SSE, served by uvicorn (an SSE stream
+# never ends under TestClient); both writers point at one tmp file.
+def test_an_sse_tools_call_accepted_and_outcome_entries_join_on_session_and_message_id(tmp_path, monkeypatch) -> None:
+    import socket
+    import threading
+    import time
+    from pathlib import Path
+    from unittest.mock import AsyncMock, MagicMock
+    from urllib.parse import parse_qs, urlparse
+
+    import httpx
+    import uvicorn
+    from fastapi import FastAPI
+
+    from src.security import external_contract
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    log = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": []}, status_code=200))
+    mcp = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    app = FastAPI()
+    app.mount("/mcp", mcp.http_app(transport="sse"))
+    app.add_middleware(AuditMiddleware, log_path=str(log))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        base = f"http://127.0.0.1:{port}"
+        with httpx.stream("GET", f"{base}/mcp/sse", timeout=15) as sse:
+            lines = sse.iter_lines()
+            endpoint = next(line for line in lines if line.startswith("data:"))[len("data: "):]
+            session = parse_qs(urlparse(endpoint).query)["session_id"][0]
+            post = lambda body: httpx.post(f"{base}{endpoint}", json=body, timeout=10)
+            post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
+            next(line for line in lines if line.startswith("data:") and '"id":1' in line)
+            post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            post({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                  "params": {"name": "semantic_search", "arguments": {"query": "fencing tokens"}}})
+            next(line for line in lines if line.startswith("data:") and '"id":7' in line)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    calls = [e for e in entries if e["tool"] == "mcp:tools/call:semantic_search"]
+    [accepted] = [e for e in calls if e["status"] == "accepted"]
+    [outcome] = [e for e in calls if e["status"] == "success"]
+    assert accepted["request_id"] and outcome["request_id"] and accepted["request_id"] != outcome["request_id"]
+    for e in (accepted, outcome):
+        assert (e.get("mcp_session_id"), e.get("jsonrpc_id")) == (session, "7"), e
