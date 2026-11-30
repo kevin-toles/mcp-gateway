@@ -29,7 +29,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         Args:
             start_nodes: Exactly one node key to start from (the walk has a single start node).
             relationship_types: Relationship types to follow (None = all types).
-                Common types: SIMILAR_TO, REQUIRES, RELATED_TO, IMPLEMENTS.
+                Common types: SIMILAR_TO, PREREQUISITE_OF_CHAPTER, NEXT_TEXT_CHAPTER, COVERS.
             max_depth: Maximum BFS hops from start nodes (1-10, default 3).
             limit: Maximum rows (1-500, default 50).
         """

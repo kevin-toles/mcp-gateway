@@ -179,7 +179,7 @@ class GraphTraverseInput(BaseModel):
     )
     relationship_types: list[str] | None = Field(
         default=None,
-        description="Relationship types to follow (e.g. ['SIMILAR_TO', 'REQUIRES']); None = all types",
+        description="Relationship types to follow (e.g. ['SIMILAR_TO', 'PREREQUISITE_OF_CHAPTER']); None = all types",
     )
     max_depth: int = Field(
         default=3,

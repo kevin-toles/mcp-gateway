@@ -180,3 +180,38 @@ async def test_no_external_tool_description_names_a_service_store_model_port_or_
             if hits:
                 found[tool.name] = hits
     assert not found, found
+
+
+# ETDI-1.0.1780 (AC-ETDI-1.0.449, v0.264): the graph_traverse description names only relationship types the graph holds.
+# Measured live 2026-11-29 (notes oq108-validation-errors-2026-11-29): it recommended REQUIRES, RELATED_TO plus IMPLEMENTS,
+# and USS-RS refused all three (graph.rs `SEEDED_RELATIONSHIP_TYPES`, read here through POC_ROOT — a deliberate skip
+# when absent). Checked on what an agent lists over MCP, plus the input model's own field description.
+def _seeded_relationship_types() -> set[str]:
+    import os
+
+    graph_rs = Path(os.environ.get("POC_ROOT", ROOT.parent)) / "unified-search-rs" / "uss-server" / "src" / "routes" / "graph.rs"
+    if not graph_rs.exists():
+        pytest.skip(f"{graph_rs} not present")
+    block = graph_rs.read_text().split("pub const SEEDED_RELATIONSHIP_TYPES")[1].split("];")[0]
+    return set(re.findall(r'"([A-Z_]+)"', block))
+
+
+@pytest.mark.asyncio
+async def test_the_graph_traverse_description_names_only_seeded_relationship_types():
+    from unittest.mock import AsyncMock
+
+    from fastmcp import Client
+
+    from src.models.schemas import GraphTraverseInput
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    seeded = _seeded_relationship_types()
+    server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), AsyncMock(), OutputSanitizer())
+    async with Client(server) as client:
+        [tool] = [t for t in await client.list_tools() if t.name == "graph_traverse"]
+    texts = [tool.description or ""] + [p.get("description", "") for p in tool.inputSchema.get("properties", {}).values()]
+    texts.append(GraphTraverseInput.model_fields["relationship_types"].description or "")
+    named = {m for t in texts for m in re.findall(r"\b[A-Z]{2,}(?:_[A-Z]+)+\b|\b(?:REQUIRES|IMPLEMENTS)\b", t)}
+    assert named and not named - seeded, sorted(named - seeded)
