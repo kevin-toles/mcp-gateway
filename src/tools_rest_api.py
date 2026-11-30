@@ -201,9 +201,17 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         from src.preflight import preflight_check
 
         # AC-ETDI-1.0.452 (v0.268): an external tool goes to its own handler before any route lookup — ask and
-        # search_in have no dispatcher route of their own. The diagnostics preflight is not run for them: its 503
-        # carries the preflight's text, which the external contract never passes through.
+        # search_in have no dispatcher route of their own. The opt-in diagnostics preflight runs for it too (v0.269); a
+        # failure is a coarse 503 "unavailable", the preflight's text (it names the service) to the audit log only.
+        # The preflight only GETs the backend's /health; waking a cold backend through HWC is dispatch's
+        # _try_auto_start, so a preflight on a cold service answers 503 before dispatch could wake it.
         if tool_name in external_contract.EXTERNAL_TOOLS:
+            if diagnostics:
+                try:
+                    await preflight_check(tool_name, Settings())
+                except RuntimeError as e:
+                    external_contract._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
+                    return JSONResponse(status_code=503, content={"error": "unavailable"})
             return await _call_external(dispatcher, tool_name, payload)
 
         route = dispatcher.get_route(tool_name)

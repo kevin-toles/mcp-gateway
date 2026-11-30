@@ -125,3 +125,38 @@ def test_ask_and_search_in_reach_their_own_handlers_over_rest(name, dispatched_a
     assert resp.status_code == 200, resp.text
     assert isinstance(resp.json()["body"]["results"], list)
     assert dispatcher.dispatch.await_args.args[0] == dispatched_as
+
+
+# ETDI-1.0.1796 (AC-ETDI-1.0.452 reopened, v0.269): the opt-in diagnostics preflight runs for external tools again; its
+# failure is a coarse 503 {"error": "unavailable"} naming nothing, and the preflight's own text (which names the
+# service) goes only to the audit log's error_detail.
+def test_a_failing_preflight_on_an_external_tool_is_a_coarse_unavailable(monkeypatch):
+    import src.preflight
+    from src.security import external_contract
+
+    async def failing(tool_name, settings):
+        raise RuntimeError("Dependency service 'semantic-search' is not running (connection failed)")
+
+    monkeypatch.setattr(src.preflight, "preflight_check", failing)
+    client, dispatcher = _client(FIXTURE["hybrid"])
+    resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
+    assert resp.status_code == 503 and resp.json() == {"error": "unavailable"}, resp.text
+    assert "semantic-search" not in resp.text and "Dependency" not in resp.text
+    dispatcher.dispatch.assert_not_awaited()
+    entries = [json.loads(line) for line in Path(external_contract._audit_log_path()).read_text().splitlines()]
+    [entry] = [e for e in entries if e["tool"] == "semantic_search"]
+    assert entry["error_code"] == "unavailable" and "semantic-search" in entry["error_detail"], entry
+
+
+def test_without_diagnostics_an_external_tool_runs_no_preflight(monkeypatch):
+    import src.preflight
+
+    called = []
+
+    async def spy(tool_name, settings):
+        called.append(tool_name)
+
+    monkeypatch.setattr(src.preflight, "preflight_check", spy)
+    client, dispatcher = _client(FIXTURE["hybrid"])
+    assert client.post("/api/v1/tools/semantic_search", json={"query": "fencing tokens"}).status_code == 200
+    assert called == [] and dispatcher.dispatch.await_count == 1
