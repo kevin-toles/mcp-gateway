@@ -39,11 +39,17 @@ REQUIRED = [
 ]
 
 
+def _hwc_argv(spawn: str) -> list[str]:
+    """What the HWC shim executes: `manifest.rs` `spawn_cmd()` wraps the spawn as `sh -c '<spawn>'` and
+    `spawn.rs` `spawn_native_process` runs `shlex::split` of that (no shell in between)."""
+    return shlex.split(f"sh -c '{spawn}'")
+
+
 def _native_env() -> dict[str, str]:
-    """`KEY=value` assignments in the code-orchestrator spawn, up to uvicorn."""
+    """`KEY=value` assignments in the code-orchestrator spawn as sh receives it from HWC, up to uvicorn."""
     with open(MANIFEST_PATH, "rb") as f:
         spawn = tomllib.load(f)["services"]["code-orchestrator"]["spawn"]
-    words = shlex.split(spawn.split(".venv/bin/uvicorn")[0].split("&&")[-1])
+    words = shlex.split(_hwc_argv(spawn)[2].split(".venv/bin/uvicorn")[0].split("&&")[-1])
     return dict(w.split("=", 1) for w in words if "=" in w and w.split("=", 1)[0].isupper())
 
 
@@ -78,3 +84,14 @@ def test_docker_reads_the_same_bundle_as_native_through_a_read_only_bind() -> No
     assert match, f"no bind mount targets {inside}: {binds}"
     assert match[0]["source"] == native, (match[0]["source"], native)
     assert match[0].get("read_only") is True, match[0]
+
+
+def test_hwc_hands_the_whole_cos_spawn_to_sh() -> None:
+    """HWC's `sh -c '<spawn>'` + shlex split must give sh the spawn unchanged (argv = sh, -c, spawn).
+
+    Found 2026-11-30: 2085756 single-quoted the bundle path inside the spawn. The quote closed HWC's wrapper, sh got
+    a command ending in a bare `CODE_LINE_MODEL_DIR=/Volumes/…/Platform` assignment, exited 0 at once, and the
+    restarted shim reported spawn_failed ExitedEarly(0) with no uvicorn started."""
+    with open(MANIFEST_PATH, "rb") as f:
+        spawn = tomllib.load(f)["services"]["code-orchestrator"]["spawn"]
+    assert _hwc_argv(spawn) == ["sh", "-c", spawn]
