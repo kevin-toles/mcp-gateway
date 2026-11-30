@@ -114,6 +114,11 @@ class Settings(BaseSettings):
 
     # ── Audit ───────────────────────────────────────────────────────
     AUDIT_LOG_PATH: str = "logs/audit.jsonl"
+    # Sampling (ETDI v0.323, §9 OQ#113 option (e), AC-ETDI-1.0.481): every call writes a summary entry; these decide
+    # when it also writes its full entry. To be re-tuned on cloud.
+    AUDIT_FULL_SAMPLE_RATE: float = 0.0  # share of plain successful calls that also write a full entry, at random
+    AUDIT_FULL_ON_ERROR_OR_EMPTY: bool = True  # a full entry for every errored or empty call
+    AUDIT_TRACE_ON_REQUEST: bool = True  # a full entry when the Admin caller sends X-Audit-Trace (Admin service only)
 
     # ── Service shutdown / restart commands ──────────────────────────
     SERVICE_SHUTDOWN_COMMANDS: dict[str, str] = {
