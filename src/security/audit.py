@@ -31,8 +31,9 @@ from urllib.parse import parse_qs
 _security_logger = logging.getLogger("mcp_gateway.security")
 _audit_logger = logging.getLogger("mcp_gateway.audit")
 
-# Paths excluded from audit logging
-_EXCLUDED_PATHS: set[str] = {"/health", "/health/"}
+# Paths excluded from audit logging: monitoring traffic (AC-ETDI-1.0.481, v0.323 — /metrics scrapes were 50,109 of the
+# live log's 50,850 entries on 2026-11-30)
+_EXCLUDED_PATHS: set[str] = {"/health", "/health/", "/metrics", "/metrics/"}
 
 # The MCP route: its JSON-RPC POSTs are audited by method plus tool name
 _MCP_PREFIX: str = "/mcp"

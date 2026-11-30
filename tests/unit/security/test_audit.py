@@ -583,13 +583,14 @@ class TestEveryAuditEntryHasARequestId:
         app = FastAPI()
         app.add_middleware(AuditMiddleware, log_path=str(log_path))
 
-        @app.get("/metrics/")
-        async def metrics():
+        # an audited path: /metrics/ (7582759's choice) writes no entry since AC-ETDI-1.0.481 (v0.323)
+        @app.get("/api/idle-timeout/status")
+        async def status():
             return {}
 
         client = TestClient(app)
-        client.get("/metrics/")
-        client.get("/metrics/")
+        client.get("/api/idle-timeout/status")
+        client.get("/api/idle-timeout/status")
         ids = [json.loads(line)["request_id"] for line in log_path.read_text().splitlines()]
         assert len(ids) == 2 and all(ids) and ids[0] != ids[1], ids
 
