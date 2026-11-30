@@ -333,3 +333,45 @@ def test_empty_is_a_known_result_collection_with_nothing_in_it(body, empty):
     from src.security.audit import is_empty_result
 
     assert is_empty_result(body) is empty
+
+
+# ── .1958 widened: every health and readiness probe writes no entry ─────
+# The user's OQ#113 decision: "/metrics and health checks out of the audit log". The gateway serves /health; the
+# platform's probe paths /health/ready and /health/live (src/main.py's metrics exclusions) are excluded too.
+
+
+@pytest.mark.parametrize("path", ["/health/", "/health/ready", "/health/live", "/health/ready/", "/health/live/"])
+def test_health_and_readiness_probes_write_no_audit_entry(tmp_path, audit_settings, path):
+    from starlette.testclient import TestClient
+
+    log_path = tmp_path / "a.jsonl"
+    TestClient(_middleware_app(log_path)).get(path)
+    assert _entries(log_path) == []
+
+
+def test_a_path_that_only_starts_with_the_word_health_is_still_audited(tmp_path, audit_settings):
+    from starlette.testclient import TestClient
+
+    log_path = tmp_path / "a.jsonl"
+    TestClient(_middleware_app(log_path)).get("/healthy-looking-route")
+    assert [e["tool"] for e in _entries(log_path)] == ["/healthy-looking-route"]
+
+
+def _served_paths(routes, prefix=""):
+    for route in routes:
+        path = prefix + getattr(route, "path", "")
+        if hasattr(route, "original_router"):   # FastAPI's included router
+            yield from _served_paths(route.original_router.routes, prefix)
+        else:
+            yield path
+
+
+def test_every_health_or_readiness_route_the_real_app_serves_writes_no_audit_entry(monkeypatch):
+    import re
+
+    import src.main
+    from src.security.audit import is_excluded_path
+
+    probes = [p for p in _served_paths(src.main.app.routes) if re.search(r"health|ready|live", p, re.IGNORECASE)]
+    assert "/health" in probes, probes
+    assert [p for p in probes + ["/health/ready", "/health/live"] if not is_excluded_path(p)] == []
