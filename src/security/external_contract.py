@@ -151,6 +151,18 @@ def _audit_outcome(tool: str, arguments: dict, coarse: str | None) -> None:
         f.write(entry.to_json() + "\n")
 
 
+def _pydantic_cause(exc: BaseException, kind: type) -> Any:
+    """``exc`` or the first exception of type ``kind`` in its cause/context chain, else None."""
+    seen: set[int] = set()
+    node: BaseException | None = exc
+    while node is not None and id(node) not in seen:
+        if isinstance(node, kind):
+            return node
+        seen.add(id(node))
+        node = node.__cause__ or node.__context__
+    return None
+
+
 def validation_error_middleware():
     """FastMCP middleware: a tool call refused for its arguments — by FastMCP's own signature check (a missing or
     wrongly typed argument) or by the handler's input model — reaches the agent as ``_validation_text`` (AC-ETDI-1.0.448),
@@ -165,18 +177,15 @@ def validation_error_middleware():
             arguments = getattr(context.message, "arguments", None) or {}
             try:
                 result = await call_next(context)
-            except ValidationError as exc:
-                _audit_outcome(name, arguments, "invalid_request")
-                raise ToolError(_validation_text(exc)) from None
-            except ToolError as exc:
-                cause = exc.__cause__ or exc.__context__
-                if isinstance(cause, ValidationError):
+            except Exception as exc:
+                # pydantic's error itself (the handler's input model), or wrapped — fastmcp 3.4.0 as a ToolError,
+                # fastmcp 3.4.7 as fastmcp.exceptions.ValidationError, the pydantic error as its cause
+                invalid = _pydantic_cause(exc, ValidationError)
+                if invalid is not None:
                     _audit_outcome(name, arguments, "invalid_request")
-                    raise ToolError(_validation_text(cause)) from None
-                _audit_outcome(name, arguments, str(exc) if str(exc) in COARSE_HTTP_STATUS else "internal_error")
-                raise
-            except Exception:
-                _audit_outcome(name, arguments, "internal_error")
+                    raise ToolError(_validation_text(invalid)) from None
+                coarse = str(exc) if isinstance(exc, ToolError) and str(exc) in COARSE_HTTP_STATUS else "internal_error"
+                _audit_outcome(name, arguments, coarse)
                 raise
             failed = bool(getattr(result, "is_error", False))
             _audit_outcome(name, arguments, "internal_error" if failed else None)
