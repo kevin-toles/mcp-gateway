@@ -83,3 +83,18 @@ def test_a_rest_semantic_search_maps_its_arguments_like_mcp():
     assert resp.status_code == 200, resp.text
     payload = dispatcher.dispatch.await_args.args[1]
     assert payload["limit"] == 3 and "top_k" not in payload and "min_score" not in payload
+
+
+# ETDI-1.0.1776 (AC-ETDI-1.0.447, v0.263): the REST tool listing names no backend — no `backend_url`, no host, port or
+# route path in any entry (the v0.256 bug class: the external surface names no implementation detail).
+def test_the_rest_tool_listing_names_no_backend_host_port_or_route():
+    import re
+
+    client, _ = _client({})
+    resp = client.get("/api/v1/tools/")
+    assert resp.status_code == 200, resp.text
+    tools = resp.json()["tools"]
+    assert tools and all("backend_url" not in t for t in tools), tools[:2]
+    leak = re.compile(r"https?://|localhost|127\.0\.0\.1|:\d{2,5}\b|/v1/|/api/")
+    named = [t for t in tools if any(leak.search(str(v)) for v in t.values())]
+    assert not named, named[:3]

@@ -165,13 +165,12 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
 
     @router.get("/")
     async def list_tools() -> dict:
-        """List all available tools with their backend routes."""
+        """List all available tools — names and timeouts only, never a backend host, port or route (AC-ETDI-1.0.447)."""
         routes = dispatcher.routes
         return {
             "tools": [
                 {
                     "name": name,
-                    "backend_url": f"{route.base_url}{route.path}",
                     "timeout": route.timeout,
                 }
                 for name, route in sorted(routes.items())
