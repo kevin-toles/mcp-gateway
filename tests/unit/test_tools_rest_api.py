@@ -138,8 +138,18 @@ def test_a_failing_preflight_on_an_external_tool_is_a_coarse_unavailable(monkeyp
         raise RuntimeError("Dependency service 'semantic-search' is not running (connection failed)")
 
     monkeypatch.setattr(src.preflight, "preflight_check", failing)
+    # the wake step runs first (below): point it at a cold port and a fake shim that cannot wake it, never the live ones
+    import src.tool_dispatcher
+
+    backend_port = _free_port()
+    shim, _, _ = _fake_lifecycle(backend_port, wakes=False)
+    monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
+    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
     client, dispatcher = _client(FIXTURE["hybrid"])
-    resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
+    try:
+        resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
+    finally:
+        shim.shutdown()
     assert resp.status_code == 503 and resp.json() == {"error": "unavailable"}, resp.text
     assert "semantic-search" not in resp.text and "Dependency" not in resp.text
     dispatcher.dispatch.assert_not_awaited()
@@ -160,3 +170,90 @@ def test_without_diagnostics_an_external_tool_runs_no_preflight(monkeypatch):
     client, dispatcher = _client(FIXTURE["hybrid"])
     assert client.post("/api/v1/tools/semantic_search", json={"query": "fencing tokens"}).status_code == 200
     assert called == [] and dispatcher.dispatch.await_count == 1
+
+
+# ── A diagnostics call wakes a cold backend before it judges it (lifecycle bug, orchestrator 2026-11-29) ─────────────
+# Valid requests drive service lifecycle, never a health check refusing first. preflight_check only GETs /health, so
+# with ?diagnostics=true a cold backend got 503 before dispatch's HWC wake (_try_auto_start → POST
+# :8079/activity/{svc}?wait=true) could run. Now: wake through that same path, then preflight; only a backend still
+# unhealthy after the wake is 503. Fakes only — a fake HWC shim plus a fake backend on free ports, never the live shim.
+
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class _Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path.startswith("/health") else 404)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def _fake_lifecycle(backend_port: int, wakes: bool):
+    """A fake HWC shim: POST /activity/<svc> starts the fake backend (when `wakes`) and answers 200, else 503."""
+    started, posts = [], []
+
+    class _Shim(BaseHTTPRequestHandler):
+        def do_POST(self):
+            posts.append(self.path)
+            if wakes and not started:
+                backend = ThreadingHTTPServer(("127.0.0.1", backend_port), _Health)
+                threading.Thread(target=backend.serve_forever, daemon=True).start()
+                started.append(backend)
+            self.send_response(200 if wakes else 503)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    shim = ThreadingHTTPServer(("127.0.0.1", _free_port()), _Shim)
+    threading.Thread(target=shim.serve_forever, daemon=True).start()
+    return shim, started, posts
+
+
+@pytest.mark.parametrize(("tool", "args"), [("semantic_search", {"query": "fencing tokens"}),
+                                            ("graph_query", {"cypher": "MATCH (n) RETURN n LIMIT 1"})],
+                         ids=["external", "routed"])
+def test_a_diagnostics_call_wakes_a_cold_backend_then_serves(tool, args, monkeypatch):
+    import src.tool_dispatcher
+
+    backend_port = _free_port()   # nothing listening: the backend is cold
+    shim, started, posts = _fake_lifecycle(backend_port, wakes=True)
+    monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
+    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
+    try:
+        client, dispatcher = _client(FIXTURE["hybrid"])
+        resp = client.post(f"/api/v1/tools/{tool}?diagnostics=true", json=args)
+        assert resp.status_code == 200, resp.text
+        assert posts and posts[0].startswith("/activity/semantic-search") and started, posts
+        assert dispatcher.dispatch.await_count == 1
+    finally:
+        shim.shutdown()
+        for s in started:
+            s.shutdown()
+
+
+def test_a_backend_still_unhealthy_after_the_wake_is_a_coarse_unavailable(monkeypatch):
+    import src.tool_dispatcher
+
+    backend_port = _free_port()
+    shim, _, posts = _fake_lifecycle(backend_port, wakes=False)
+    monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
+    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
+    try:
+        client, dispatcher = _client(FIXTURE["hybrid"])
+        resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
+        assert resp.status_code == 503 and resp.json() == {"error": "unavailable"}, resp.text
+        assert posts, "the wake was attempted first"
+        dispatcher.dispatch.assert_not_awaited()
+    finally:
+        shim.shutdown()

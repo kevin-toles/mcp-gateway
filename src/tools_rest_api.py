@@ -127,6 +127,28 @@ def _normalize_rest_payload(tool_name: str, payload: dict[str, Any]) -> dict[str
     return normalized
 
 
+async def _preflight_after_wake(dispatcher: ToolDispatcher, tool_name: str) -> None:
+    """The diagnostics preflight, after the request has woken its backend (lifecycle bug, 2026-11-29: valid requests
+    drive service lifecycle — a health check never refuses first). If the backend is not healthy, wake it through the
+    same HWC path dispatch uses (``ToolDispatcher._try_auto_start``: POST :8079/activity/{svc}?wait=true), then
+    preflight again; a backend still unhealthy after the wake raises the preflight's RuntimeError."""
+    from src.core.config import Settings
+    from src.preflight import _service_base_url, preflight_check
+    from src.tool_dispatcher import _TOOL_SERVICE_NAMES
+
+    settings = Settings()
+    try:
+        await preflight_check(tool_name, settings)
+        return
+    except RuntimeError:
+        service = _TOOL_SERVICE_NAMES.get(tool_name)
+        base_url = _service_base_url(str(service), settings) if service else None
+        if not base_url:
+            raise
+        await dispatcher._try_auto_start(str(service), base_url)
+    await preflight_check(tool_name, settings)
+
+
 async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
     """An external tool over REST goes through its own handler, exactly as over MCP (AC-ETDI-1.0.443, BEH-11.11 step
     8): input validation plus argument mapping, ExternalContract outbound plus projection, coarse errors. A bad
@@ -203,12 +225,11 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         # AC-ETDI-1.0.452 (v0.268): an external tool goes to its own handler before any route lookup — ask and
         # search_in have no dispatcher route of their own. The opt-in diagnostics preflight runs for it too (v0.269); a
         # failure is a coarse 503 "unavailable", the preflight's text (it names the service) to the audit log only.
-        # The preflight only GETs the backend's /health; waking a cold backend through HWC is dispatch's
-        # _try_auto_start, so a preflight on a cold service answers 503 before dispatch could wake it.
+        # The preflight wakes a cold backend through HWC first (_preflight_after_wake).
         if tool_name in external_contract.EXTERNAL_TOOLS:
             if diagnostics:
                 try:
-                    await preflight_check(tool_name, Settings())
+                    await _preflight_after_wake(dispatcher, tool_name)
                 except RuntimeError as e:
                     external_contract._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
                     return JSONResponse(status_code=503, content={"error": "unavailable"})
@@ -222,7 +243,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         # Preflight dependency-state check: diagnostics only
         if diagnostics:
             try:
-                await preflight_check(tool_name, Settings())
+                await _preflight_after_wake(dispatcher, tool_name)
             except RuntimeError as e:
                 raise HTTPException(status_code=503, detail=str(e)) from e
 
