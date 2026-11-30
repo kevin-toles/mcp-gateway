@@ -177,3 +177,59 @@ def test_no_external_response_carries_a_coarse_state_yet(body):
     out = project(copy.deepcopy(FIXTURE[body]), collection="chapters")
     assert not _keys(out, set()) & _STATE_NAMES
     assert not ALLOWED_KEYS & _STATE_NAMES
+
+
+# ── .1728 (AC-ETDI-1.0.430): a USS-RS error reaches the agent coarse; its text goes to the audit log ────────────────
+# BEH-11.11 step 8 (v0.252): "an error reaches the agent as a coarse external error naming no implementation detail —
+# USS-RS's internal error text never passes through, its detail goes to the audit log". Bodies captured from the live
+# unified-search-rs :8081 on 2026-11-29 (POST /v1/graph/query with a malformed Cypher, POST /v1/graph/traverse with an
+# empty start and with a malformed relationship type; the 422 is axum's serde text as the dispatcher's _parse_body wraps
+# a non-JSON body). The vocabulary is the conventional HTTP-status set, built pending a decision (orchestrator 2026-11-29).
+
+_REAL_ERRORS = [
+    (500, {"error": "Cypher execution failed: Cypher execution failed: Neo4j error `Neo.ClientError.Statement.SyntaxError`: "
+                    "Invalid input 'RETURN': expected \")\", \"WHERE\", \"{\" or a parameter (line 1, column 18 (offset: 17))\n"
+                    "\"MATCH (n:Chapter RETURN n\"\n                  ^"}, "internal_error", "Neo.ClientError"),
+    (500, {"error": "Graph traversal failed: Graph traversal failed: Neo4j error `Neo.DatabaseError.General.UnknownError`: "
+                    "Lexical error at line 1, column 175.  Encountered: <EOF> after : \"\""}, "internal_error", "Lexical error"),
+    (400, {"error": "start_node_id must not be empty"}, "invalid_request", "start_node_id"),
+    (422, {"error": "backend returned HTTP 422", "detail": "Failed to deserialize the JSON body into the target type: missing "
+                    "field `retrieval_session_id` at line 1 column 47"}, "invalid_request", "retrieval_session_id"),
+]
+
+
+@pytest.mark.parametrize(("status", "body", "coarse", "detail"), _REAL_ERRORS, ids=["cypher", "traverse", "400", "422"])
+def test_a_uss_rs_error_body_reaches_the_agent_coarse_with_its_text_in_the_audit_log(
+        status, body, coarse, detail, tmp_path, monkeypatch):
+    from src.security import external_contract
+
+    log = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    out = external_contract.project(copy.deepcopy(body), status_code=status, tool="graph_traverse")
+    assert out == {"error": coarse}
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(e["tool"], e["status"], e["status_code"], e["error_code"]) for e in entries] == [
+        ("graph_traverse", "error", status, coarse)]
+    assert detail in entries[0]["error_detail"]
+
+
+def test_the_coarse_vocabulary_follows_the_http_status():
+    from src.security.external_contract import coarse_error
+
+    assert {s: coarse_error(s) for s in (400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504)} == {
+        400: "invalid_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "invalid_request",
+        422: "invalid_request", 429: "rate_limited", 500: "internal_error", 502: "unavailable", 503: "unavailable",
+        504: "unavailable"}
+
+
+async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkeypatch):
+    from src.security import external_contract
+    from src.tools import graph_traverse
+
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(tmp_path / "audit.jsonl"))
+    status, body, coarse, _ = _REAL_ERRORS[1]
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(body), status_code=status))
+    out = await graph_traverse.create_handler(dispatcher, OutputSanitizer())(start_nodes=["OAuth 2 in Action:ch19"])
+    assert out == {"error": coarse}
+    assert "Neo4j" not in json.dumps(out) and "Lexical" not in json.dumps(out)

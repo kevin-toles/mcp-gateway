@@ -20,5 +20,5 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "max_depth": max_depth,
             "limit": top_k,
         }))
-        return external_contract.project(sanitizer.sanitize(result.body))
+        return external_contract.project(sanitizer.sanitize(result.body), status_code=result.status_code, tool=TOOL_NAME)
     return uss_graph_traverse

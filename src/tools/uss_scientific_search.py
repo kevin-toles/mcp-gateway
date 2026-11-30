@@ -17,5 +17,5 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         """
         validated = USSScientificSearchInput(query=query, top_k=top_k, limit=limit)
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound({"query": validated.query, "top_k": validated.top_k}))
-        return external_contract.project(sanitizer.sanitize(result.body))
+        return external_contract.project(sanitizer.sanitize(result.body), status_code=result.status_code, tool=TOOL_NAME)
     return uss_scientific_search

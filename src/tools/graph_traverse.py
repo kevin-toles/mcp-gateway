@@ -54,6 +54,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         if validated.relationship_types is not None:
             payload["relationship_types"] = validated.relationship_types
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return graph_traverse

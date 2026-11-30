@@ -107,6 +107,9 @@ class AuditEntry:
     # Security
     security_flags: list[str] = field(default_factory=list)
 
+    # A backend error's own text, kept here and never sent to the agent (ETDI BEH-11.11 step 8, v0.252)
+    error_detail: str | None = None
+
     def to_json(self) -> str:
         """Serialize to a single-line JSON string (JSONL-safe)."""
         return json.dumps(asdict(self), separators=(",", ":"), default=str)

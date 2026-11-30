@@ -69,6 +69,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "expand_taxonomy": False,
         }
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return pattern_search

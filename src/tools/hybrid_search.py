@@ -97,6 +97,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         if validated.focus_keywords is not None:
             payload["focus_keywords"] = validated.focus_keywords
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return hybrid_search

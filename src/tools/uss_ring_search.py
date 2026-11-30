@@ -37,5 +37,5 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         if include_diagrams:
             payload["include_diagrams"] = "true"
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload), method="GET")
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
     return uss_ring_search

@@ -20,6 +20,7 @@ cap plus result cap values (step 10).
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 # Request keys that never leave the gateway (step 8: `include_internal` retires from the external path).
@@ -66,12 +67,52 @@ def outbound(payload: dict) -> dict:
     return {k: v for k, v in payload.items() if k not in _INTERNAL_REQUEST_KEYS}
 
 
-def project(body: Any, collection: str = "") -> Any:
-    """The external shape of a USS-RS response body (step 8). `collection` is the request's, a content-type hint."""
+# Coarse external errors by HTTP status (step 8, v0.252: "an error reaches the agent as a coarse external error naming
+# no implementation detail"). No vocabulary is decided; this is the conventional set, built pending a decision.
+_COARSE_BY_STATUS: dict[int, str] = {401: "unauthorized", 403: "forbidden", 404: "not_found", 429: "rate_limited",
+                                     502: "unavailable", 503: "unavailable", 504: "unavailable"}
+
+
+def coarse_error(status_code: int) -> str:
+    """The external error code for a backend HTTP status."""
+    if status_code in _COARSE_BY_STATUS:
+        return _COARSE_BY_STATUS[status_code]
+    return "invalid_request" if 400 <= status_code < 500 else "internal_error"
+
+
+def _audit_log_path() -> str:
+    from src.core.config import settings
+
+    return settings.AUDIT_LOG_PATH
+
+
+def _audit_error(tool: str, status_code: int, coarse: str, body: Any) -> None:
+    """Write the backend's error text to the audit log (step 8: "its detail goes to the audit log")."""
+    from pathlib import Path
+
+    from src.security.audit import create_audit_entry
+
+    entry = create_audit_entry(tenant_id="", actor_sub="", tier="", source_ip="", tool=tool or "unknown",
+                               input_data={}, status="error", status_code=status_code, latency_ms=0.0,
+                               error_code=coarse)
+    entry.error_detail = json.dumps(body, default=str)[:4000]
+    path = Path(_audit_log_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(entry.to_json() + "\n")
+
+
+def project(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
+    """The external shape of a USS-RS response body (step 8). `collection` is the request's, a content-type hint;
+    an error status (or an error body with no results) becomes a coarse error, its text audit-logged."""
+    is_error_body = isinstance(body, dict) and "error" in body and not any(
+        k in body for k in ("results", "ring_0", "nodes", "items"))
+    if status_code >= 400 or is_error_body:
+        coarse = coarse_error(status_code if status_code >= 400 else 500)
+        _audit_error(tool, status_code, coarse, body)
+        return {"error": coarse}
     if not isinstance(body, dict):
         return body
-    if "error" in body and not any(k in body for k in ("results", "ring_0", "nodes", "items")):
-        return {"error": body["error"]}
     if "ring_0" in body or "rings" in body:
         return _ring(body)
     if "nodes" in body:

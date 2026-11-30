@@ -101,6 +101,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
 
         result = await dispatcher.dispatch("hybrid_search", external_contract.outbound(payload))
-        return external_contract.project(result.body, collection=payload.get("collection", ""))
+        return external_contract.project(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return ask

@@ -101,6 +101,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                     "diagram_type_filter": validated.diagram_type,
                 }
 
-        return external_contract.project(sanitized, collection="ascii_diagrams")
+        return external_contract.project(sanitized, collection="ascii_diagrams", status_code=result.status_code, tool=TOOL_NAME)
 
     return diagram_search

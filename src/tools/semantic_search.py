@@ -47,6 +47,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         payload["limit"] = payload.pop("top_k")
         payload["min_score"] = payload.pop("threshold")
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
-        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""))
+        return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return semantic_search
