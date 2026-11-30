@@ -1,5 +1,6 @@
 """uss_graph_traverse — unified-search-rs POST /v1/graph/traverse: one row per distinct node reached from one start
-node: {id, label, depth} — the external row (ETDI BEH-11.11 step 8, §9 OQ#83 re-decided v0.248)."""
+node, {id, label, depth, path_types}, with returned plus total_reached — the full internal shape the Admin MCP Service
+returns (ETDI v0.275 B1 (a), AC-ETDI-1.0.463; §9 OQ#83 (B))."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher

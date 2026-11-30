@@ -1,7 +1,8 @@
 """graph_traverse tool handler — breadth-first graph traversal via USS-RS /v1/graph/traverse.
 
-Returns one row per distinct node reachable from one start node within max_depth hops (the start excluded): id, label
-plus depth (shortest) — the external row (ETDI BEH-11.11 step 8, §9 OQ#83 re-decided v0.248). The route has no MMR or strategy option (USS-RS `GraphTraverseRequest`), so the tool offers none.
+Returns one row per distinct node reachable from one start node within max_depth hops (the start excluded): id, label,
+depth (shortest) plus path_types, with the returned and total_reached counts — the full internal shape the Admin MCP
+Service returns (ETDI v0.275 B1 (a), AC-ETDI-1.0.463; §9 OQ#83 (B)). The route has no MMR or strategy option (USS-RS `GraphTraverseRequest`), so the tool offers none.
 """
 
 from src.models.schemas import GraphTraverseInput
@@ -24,7 +25,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     ) -> dict:
         """Walk the knowledge graph from one starting node: one row per distinct node reached.
 
-        Each row is {id, label, depth}.
+        Each row is {id, label, depth, path_types}; returned plus total_reached count them.
 
         Args:
             start_nodes: Exactly one node key to start from (the walk has a single start node).

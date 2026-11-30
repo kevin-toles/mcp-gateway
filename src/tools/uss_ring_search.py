@@ -1,4 +1,5 @@
-"""uss_ring_search — unified-search-rs GET /v1/search/rings, returned to agents as one flat list (ETDI BEH-11.11 step 8)."""
+"""uss_ring_search — unified-search-rs GET /v1/search/rings, returned whole by the Admin MCP Service: ring_0, the rings by
+level with each item's score, ring_level plus edge_type (ETDI v0.275 B1 (a), AC-ETDI-1.0.463)."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
@@ -15,7 +16,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         include_code_chunks: bool = False,
         include_diagrams: bool = False,
     ) -> dict:
-        """Concentric search on unified-search-rs: the best match plus related material, as one flat list, best first.
+        """Concentric search on unified-search-rs: the best match (ring_0) plus related material grouped in rings by level.
 
         Args:
             q: What to search for.

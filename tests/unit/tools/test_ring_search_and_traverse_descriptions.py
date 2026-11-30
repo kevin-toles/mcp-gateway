@@ -75,17 +75,20 @@ def test_traverse_descriptions_say_one_row_per_distinct_node(name):
         assert fact in text, f"{name}: {fact!r} missing from {text}"
 
 
-# ETDI-1.0.1694 (AC-ETDI-1.0.420) — BEH-11.11 step 8 (v0.248): "a traverse row is `id`, `label` plus `depth` only
-# (§9 OQ#83, re-decided v0.248, §5.1.8)"; "nothing else visible". The external rows carry no path_types, and the
-# response no returned/total_reached counts, so neither the tool descriptions nor the tools' docstrings promise them.
+# ETDI-1.0.1826 (AC-ETDI-1.0.463, v0.278): restated from ETDI-1.0.1694 (AC-.420, "a traverse row is `id`, `label` plus
+# `depth` only"), which is now Phase 2 Client-side wording. The Admin MCP Service returns the full internal shape (v0.275,
+# B1 (a)), so the traverse descriptions name what it returns — each row's id, label, depth plus path_types (the
+# relationship types along its route), plus the returned and total_reached counts — and never promise "only".
 @pytest.mark.parametrize("name", ["graph_traverse", "uss_graph_traverse"])
-def test_traverse_descriptions_promise_id_label_depth_only(name):
+def test_traverse_descriptions_name_the_admin_rows_routes_and_counts(name):
     tool = _tool(name)
     text = tool["description"] + " " + tool["when_to_use"]
     source = (ROOT / "src" / "tools" / f"{name}.py").read_text()
-    for gone in ("path_types", "total_reached", "returned"):
-        assert gone not in text, f"{name} description: {gone!r} in {text}"
-        assert gone not in source, f"{name}.py still names {gone!r}"
+    for flat in ("one flat list", "id, label, depth only", "id, label plus depth only", "the external row"):
+        assert flat not in text, f"{name} description: {flat!r}"
+        assert flat not in source, f"{name}.py: {flat!r}"
+    for field in ("path_types", "returned", "total_reached"):
+        assert field in text, f"{name} description lacks {field!r}: {text}"
 
 
 def test_the_uss_graph_traverse_module_doc_is_not_pending():   # ETDI-1.0.1659 (AC-.409)
@@ -93,21 +96,19 @@ def test_the_uss_graph_traverse_module_doc_is_not_pending():   # ETDI-1.0.1659 (
     assert "PENDING" not in head and "distinct node" in head, head
 
 
-# ETDI-1.0.1726 (AC-ETDI-1.0.429) — BEH-11.11 step 8 (v0.252): "each tool's description states the flat contract
-# (v0.252, a bug fix: `uss_ring_search` still describes ring grouping)"; the external list carries "no score, rank,
-# ring number or ring grouping, … `bridged_by` or `bridge_concepts`".
-def test_the_ring_search_description_states_the_flat_list_without_rings_or_sections():
-    import re
-
+# ETDI-1.0.1826 (AC-ETDI-1.0.463, v0.278): restated from ETDI-1.0.1726 (AC-.429, "each tool's description states the flat
+# contract"), which is now Phase 2 Client-side wording. The Admin MCP Service returns the full ring response (v0.275, B1
+# (a)), so the description names it — the best match (ring_0), the rings by level, each item's score, ring_level plus
+# edge_type — and never says "one flat list".
+def test_the_ring_search_description_names_the_admin_rings_and_scores():
     tool = _tool("uss_ring_search")
     text = tool["description"] + " " + tool["when_to_use"]
     source = (ROOT / "src" / "tools" / "uss_ring_search.py").read_text()
     for where, body in (("description", text), ("uss_ring_search.py", source)):
-        assert not re.search(r"\bRings? \d", body), f"{where} names ring numbers"
-        for grouping in ("per-ring", "RingSearchResponse", "section", "cascade metadata", "concept that connects",
-                         "PENDING", ":8089"):
-            assert grouping not in body, f"{where}: {grouping!r}"
-    assert "one flat list" in text, text
+        for stale in ("one flat list", "id, label, depth only", "PENDING", ":8089"):
+            assert stale not in body, f"{where}: {stale!r}"
+    for field in ("ring_0", "rings", "score", "ring_level", "edge_type"):
+        assert field in text, f"uss_ring_search description lacks {field!r}: {text}"
 
 
 # ETDI-1.0.1732 (AC-ETDI-1.0.432, v0.255) — BEH-11.11 step 8: the external contract names no implementation detail; no
