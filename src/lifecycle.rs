@@ -1297,6 +1297,42 @@ mod tests {
         drop(listener);
     }
 
+    // 2026-11-30 23:11:19Z, COS step 6: book 151's extract-book ran 23:00:44 → 23:07:26 (about 400 s, under hot_idle
+    // 600 s), then HWC measured 635 s idle — from the request's START — and stopped COS. The monitor looked for an
+    // open request only once idle reached the timeout, so a request that opened and finished inside that window was
+    // never seen and its finish never restarted the clock. Design: "open request finished — idle clock restarts now".
+    // A request that finishes at t keeps the service from idling before t + hot_idle, however long before t it began.
+    #[tokio::test]
+    #[serial]
+    async fn test_request_finished_before_the_timeout_restarts_the_idle_clock() {
+        let (port, listener, conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("cos-like", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        // the request's start, its one /activity call: 300 s ago, still under hot_idle
+        entry.last_request = Some(Instant::now() - Duration::from_secs(300));
+        registry.register(entry);
+
+        // A pass while the request is open and the service is not yet due: the open request must be noticed.
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+        drop(conn);
+        drop(listener);
+
+        // The request has finished; the clock, still counted from its start, is now past hot_idle (635 s live).
+        let start = Instant::now() - Duration::from_secs(635);
+        let mut later = registry.get("cos-like").unwrap();
+        later.last_request = Some(start);
+        registry.register(later);
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("cos-like").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot, "a request that just finished must not leave its service idled");
+        assert!(svc.last_request.unwrap() > start, "the idle clock restarts from the request's finish");
+        assert!(svc.in_flight_since.is_none(), "the finished request is forgotten");
+    }
+
     // ETDI BEH-12.06 step 2 (WBS .1593 RED / .1594 GREEN): "The HWC shim … drops the lsof open-connection idle rule for
     // a service that self-reports; services that do not self-report keep it". A self-reporter re-reports every 30 s
     // while a request is open and younger than max_request_secs (step 1), so an open connection alone — an idle pooled
