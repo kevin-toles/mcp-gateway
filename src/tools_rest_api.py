@@ -134,10 +134,18 @@ async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: di
     text never reaches the caller."""
     import importlib
 
+    handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
+    token = external_contract.begin_call()   # AC-ETDI-1.0.451: this call's audit entries share one request id
+    try:
+        return await _run_external(handler, tool_name, payload)
+    finally:
+        external_contract.end_call(token)
+
+
+async def _run_external(handler, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
     from fastmcp.exceptions import ToolError
     from pydantic import ValidationError
 
-    handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
     try:
         body = await handler(**payload)
     except (ValidationError, TypeError) as exc:

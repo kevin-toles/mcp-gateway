@@ -20,8 +20,10 @@ cap plus result cap values (step 10).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import re
+import uuid
 from typing import Any
 
 # Request keys that never leave the gateway (step 8: `include_internal` retires from the external path).
@@ -81,6 +83,27 @@ def coarse_error(status_code: int) -> str:
     return "invalid_request" if 400 <= status_code < 500 else "internal_error"
 
 
+# One id per tool call (AC-ETDI-1.0.451, v0.265): set by the MCP middleware and the REST route for the call they serve,
+# stamped on every audit entry the call writes, so its error_detail and outcome entries join.
+_CALL_REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("call_request_id", default="")
+
+
+def begin_call() -> contextvars.Token:
+    """Give the tool call now starting its own request id; reset with ``end_call``."""
+    return _CALL_REQUEST_ID.set(uuid.uuid4().hex)
+
+
+def end_call(token: contextvars.Token) -> None:
+    _CALL_REQUEST_ID.reset(token)
+
+
+def _request_context():
+    """The current call's request id as an AuditContext; outside a call each entry gets its own id, never ""."""
+    from src.security.audit import AuditContext
+
+    return AuditContext(request_id=_CALL_REQUEST_ID.get() or uuid.uuid4().hex)
+
+
 def _audit_log_path() -> str:
     from src.core.config import settings
 
@@ -113,7 +136,7 @@ def _audit_error(tool: str, status_code: int, coarse: str, body: Any) -> None:
     tenant, sub, tier, ip = _caller()
     entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=tool or "unknown",
                                input_data={}, status="error", status_code=status_code, latency_ms=0.0,
-                               error_code=coarse)
+                               error_code=coarse, context=_request_context())
     entry.error_detail = json.dumps(body, default=str)[:4000]
     path = Path(_audit_log_path())
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,7 +167,7 @@ def _audit_outcome(tool: str, arguments: dict, coarse: str | None) -> None:
                                input_data=arguments if isinstance(arguments, dict) else {},
                                status="error" if coarse else "success",
                                status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
-                               error_code=coarse)
+                               error_code=coarse, context=_request_context())
     path = Path(_audit_log_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
@@ -175,6 +198,13 @@ def validation_error_middleware():
         async def on_call_tool(self, context, call_next):
             name = getattr(context.message, "name", "") or "unknown"
             arguments = getattr(context.message, "arguments", None) or {}
+            token = begin_call()
+            try:
+                return await self._call(context, call_next, name, arguments)
+            finally:
+                end_call(token)
+
+        async def _call(self, context, call_next, name, arguments):
             try:
                 result = await call_next(context)
             except Exception as exc:

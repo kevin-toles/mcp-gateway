@@ -531,3 +531,34 @@ class TestAuditOutcomeIsTheRealResult:
         TestClient(app).post(f"/api/v1/tools/{tool}", json={})
         [entry] = [json.loads(line) for line in log_path.read_text().splitlines()]
         assert (entry["status"], entry["status_code"]) == ("error", 422), (tool, entry)
+
+
+# ETDI-1.0.1786 (AC-ETDI-1.0.451 reopened, v0.265): a failed backend call keeps its error_detail entry and its outcome
+# entry, and the two share one non-empty request id (all 50,759 live entries had request_id "" — nothing could join them).
+@pytest.mark.asyncio
+async def test_a_failed_backend_calls_detail_and_outcome_entries_share_one_request_id() -> None:
+    from pathlib import Path
+    from unittest.mock import AsyncMock, MagicMock
+
+    from fastmcp import Client
+
+    from src.security import external_contract
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(
+        body={"error": "backend returned HTTP 422", "detail": "unknown field `min_score`"}, status_code=422))
+    server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    async with Client(server) as client:
+        for _ in range(2):
+            await client.call_tool("semantic_search", {"query": "fencing tokens"}, raise_on_error=False)
+    entries = [json.loads(line) for line in Path(external_contract._audit_log_path()).read_text().splitlines()]
+    details = [e for e in entries if e["tool"] == "semantic_search"]
+    outcomes = [e for e in entries if e["tool"] == "mcp:tools/call:semantic_search"]
+    assert len(details) == len(outcomes) == 2, entries
+    for detail, outcome in zip(details, outcomes):
+        assert detail["request_id"] and detail["request_id"] == outcome["request_id"], (detail, outcome)
+        assert detail["error_detail"] and outcome["status"] == "error"
+    assert details[0]["request_id"] != details[1]["request_id"]
