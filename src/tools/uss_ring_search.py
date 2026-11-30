@@ -1,4 +1,4 @@
-"""uss_ring_search — unified-search-rs :8089 GET /v1/search/rings [PENDING]."""
+"""uss_ring_search — unified-search-rs GET /v1/search/rings, returned to agents as one flat list (ETDI BEH-11.11 step 8)."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
@@ -14,7 +14,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         include_code_chunks: bool = False,
         include_diagrams: bool = False,
     ) -> dict:
-        """Concentric ring search on unified-search-rs: Ring 0 hit, Rings 1, 2, 3 and 5 (Ring 4 retired).
+        """Concentric search on unified-search-rs: the best match plus related material, as one flat list, best first.
 
         Args:
             q: What to search for.

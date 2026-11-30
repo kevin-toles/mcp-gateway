@@ -90,3 +90,20 @@ def test_traverse_descriptions_promise_id_label_depth_only(name):
 def test_the_uss_graph_traverse_module_doc_is_not_pending():   # ETDI-1.0.1659 (AC-.409)
     head = (ROOT / "src" / "tools" / "uss_graph_traverse.py").read_text().split('"""')[1]
     assert "PENDING" not in head and "distinct node" in head, head
+
+
+# ETDI-1.0.1726 (AC-ETDI-1.0.429) — BEH-11.11 step 8 (v0.252): "each tool's description states the flat contract
+# (v0.252, a bug fix: `uss_ring_search` still describes ring grouping)"; the external list carries "no score, rank,
+# ring number or ring grouping, … `bridged_by` or `bridge_concepts`".
+def test_the_ring_search_description_states_the_flat_list_without_rings_or_sections():
+    import re
+
+    tool = _tool("uss_ring_search")
+    text = tool["description"] + " " + tool["when_to_use"]
+    source = (ROOT / "src" / "tools" / "uss_ring_search.py").read_text()
+    for where, body in (("description", text), ("uss_ring_search.py", source)):
+        assert not re.search(r"\bRings? \d", body), f"{where} names ring numbers"
+        for grouping in ("per-ring", "RingSearchResponse", "section", "cascade metadata", "concept that connects",
+                         "PENDING", ":8089"):
+            assert grouping not in body, f"{where}: {grouping!r}"
+    assert "one flat list" in text, text
