@@ -284,3 +284,52 @@ def test_monitoring_requests_write_no_audit_entry(tmp_path, audit_settings, path
     log_path = tmp_path / "a.jsonl"
     assert TestClient(_middleware_app(log_path)).get(path).status_code == 200
     assert _entries(log_path) == []
+
+
+# ── .1960: an empty result is its own outcome ───────────────────────────
+
+
+def test_an_empty_rest_call_logs_outcome_empty(tmp_path, audit_settings):
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/empty")
+    assert (entry["status"], entry["status_code"]) == ("empty", 200)
+
+
+def test_an_empty_call_logs_outcome_empty_even_when_it_writes_only_a_summary(tmp_path, audit_settings):
+    audit_settings.AUDIT_FULL_ON_ERROR_OR_EMPTY = False
+    entry = _post(tmp_path / "a.jsonl", "/v1/tools/empty")
+    assert entry["status"] == "empty" and entry["full"] is False
+
+
+def test_an_empty_mcp_call_logs_outcome_empty(tmp_path, audit_settings, monkeypatch):
+    _mcp_request(monkeypatch)
+    entry = _mcp_outcome(tmp_path, result=_ToolResult({"nodes": [], "returned": 0, "total_reached": 0}))
+    assert (entry["status"], entry["status_code"]) == ("empty", 200)
+
+
+def test_an_empty_call_through_the_real_rest_route_logs_outcome_empty(tmp_path, audit_settings):
+    entry = _rest_route_entry(tmp_path, "hybrid_search", {"results": []}, payload={"query": "REST vs gRPC"})
+    assert entry["status"] == "empty"
+
+
+# Each USS-RS response shape the 15 handler tools pass through (uss-core / uss-server response structs).
+@pytest.mark.parametrize("body, empty", [
+    ({"results": [], "token_usage": None}, True),                               # hybrid / semantic / knowledge / ask
+    ({"results": [], "total": 0, "query": "q"}, True),                          # scientific, foundation
+    ({"items": [], "token_warning": None}, True),                               # hydrate
+    ({"start_node_id": "n", "nodes": [], "returned": 0, "total_reached": 0}, True),  # graph traverse
+    ({"hits": []}, True),                                                       # diagram search
+    ({"ring_0": None, "rings": {}}, True),                                      # ring search, nothing at all
+    ({"ring_0": None, "rings": {"1": [], "2": []}}, True),                      # ring search, every ring empty
+    ({"results": [{"id": "ch-1"}]}, False),
+    ({"ring_0": {"id": "ch-1"}, "rings": {}}, False),                           # an exact hit and no neighbours
+    ({"ring_0": None, "rings": {"1": [{"id": "ch-2"}]}}, False),
+    ({"nodes": [{"id": "n2"}], "returned": 1, "total_reached": 1}, False),
+    ({"status": "ok"}, False),                                                  # no result collection: not "empty"
+    ({}, False),
+    ([], False),
+    (None, False),
+])
+def test_empty_is_a_known_result_collection_with_nothing_in_it(body, empty):
+    from src.security.audit import is_empty_result
+
+    assert is_empty_result(body) is empty
