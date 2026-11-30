@@ -174,13 +174,16 @@ def coarse_errors(tool: str):
         @functools.wraps(handler)
         async def guarded(*args, **kwargs):
             try:
-                return await handler(*args, **kwargs)
+                out = await handler(*args, **kwargs)
             except (BackendUnavailableError, ToolTimeoutError, CircuitOpenError, BreakerOpenError) as exc:
                 limited = isinstance(exc, BackendUnavailableError) and "HTTP 429" in (exc.detail or "")
                 coarse = "rate_limited" if limited else "unavailable"
                 status = 429 if limited else 504 if isinstance(exc, ToolTimeoutError) else 503
                 _audit_error(tool, status, coarse, {"exception": type(exc).__name__, "message": str(exc)})
                 raise ToolError(coarse) from None
+            if isinstance(out, dict) and set(out) == {"error"} and out["error"] in COARSE_HTTP_STATUS:
+                raise ToolError(out["error"])   # AC-ETDI-1.0.450: a projected backend error fails the call (is_error)
+            return out
         return guarded
     return wrap
 

@@ -232,9 +232,13 @@ async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkey
     status, body, coarse, _ = _REAL_ERRORS[1]
     dispatcher = MagicMock()
     dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(body), status_code=status))
-    out = await graph_traverse.create_handler(dispatcher, OutputSanitizer())(start_nodes=["OAuth 2 in Action:ch19"])
-    assert out == {"error": coarse}
-    assert "Neo4j" not in json.dumps(out) and "Lexical" not in json.dumps(out)
+    from fastmcp.exceptions import ToolError
+
+    # since AC-ETDI-1.0.450 the coarse error fails the call (ToolError, MCP is_error) instead of returning {"error": …}
+    with pytest.raises(ToolError) as err:
+        await graph_traverse.create_handler(dispatcher, OutputSanitizer())(start_nodes=["OAuth 2 in Action:ch19"])
+    assert str(err.value) == coarse
+    assert "Neo4j" not in str(err.value) and "Lexical" not in str(err.value)
 
 
 # ── Dispatcher exceptions reach the agent coarse too (same bug class as AC-ETDI-1.0.430; ids from f-5) ──────────────
@@ -444,3 +448,26 @@ async def test_an_mcp_validation_error_names_no_internal_class_input_value_or_ur
         assert leak not in text, f"{leak!r} in {text!r}"
     assert named in text and rule in text, text
     dispatcher.dispatch.assert_not_awaited()
+
+
+# ── ETDI-1.0.1782 (AC-ETDI-1.0.450, v0.264): every failed MCP call is is_error, a projected backend error included ─────
+# Measured live 2026-11-29 (notes oq108-validation-errors-2026-11-29): graph_traverse with relationship_types
+# ["SIMILAR_TO'"] got USS-RS's 400 and came back as is_error false with body {"error": "invalid_request"}, while a
+# validation error came back is_error true. The backend body is the live one; its text still goes only to the audit log.
+
+async def test_a_projected_backend_error_is_an_mcp_error():
+    from fastmcp import Client
+
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    real_400 = {"error": "relationship_types: 'SIMILAR_TO'' is not a relationship type the graph holds"}
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=real_400, status_code=400))
+    server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    async with Client(server) as client:
+        result = await client.call_tool("graph_traverse", {"start_nodes": ["Building Web APIs with ASP.NET Core:ch38"],
+                                                           "relationship_types": ["SIMILAR_TO'"]}, raise_on_error=False)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert result.is_error, text
+    assert "invalid_request" in text and "relationship type" not in text, text
