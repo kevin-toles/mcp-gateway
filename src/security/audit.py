@@ -31,8 +31,8 @@ _audit_logger = logging.getLogger("mcp_gateway.audit")
 # Paths excluded from audit logging
 _EXCLUDED_PATHS: set[str] = {"/health", "/health/"}
 
-# SSE/streaming paths incompatible with BaseHTTPMiddleware (breaks streaming)
-_SSE_PREFIX: str = "/mcp"
+# The MCP route: its JSON-RPC POSTs are audited by method plus tool name
+_MCP_PREFIX: str = "/mcp"
 
 # Maximum length for input_summary
 _MAX_SUMMARY_LEN: int = 200
@@ -224,6 +224,45 @@ class AuditServiceForwarder:
             await f.write(entry.to_json() + "\n")
 
 
+async def _read_jsonrpc(receive: Any, path: str) -> tuple[Any, str, dict]:
+    """Buffer a request body, returning a receive that replays it plus the audited tool label and input.
+
+    ``tools/call`` → ``mcp:tools/call:<name>`` with its ``arguments``; another JSON-RPC method → ``mcp:<method>`` with
+    its ``params``; a body that is not JSON-RPC → the path with no input.
+    """
+    chunks: list[bytes] = []
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            break
+        chunks.append(message.get("body", b""))
+        if not message.get("more_body", False):
+            break
+    body = b"".join(chunks)
+    replayed = False
+
+    async def replay() -> Any:
+        nonlocal replayed
+        if not replayed:
+            replayed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return await receive()
+
+    tool, input_data = path, {}
+    try:
+        rpc = json.loads(body)
+    except ValueError:
+        return replay, tool, input_data
+    if isinstance(rpc, dict) and isinstance(rpc.get("method"), str):
+        params = rpc.get("params") if isinstance(rpc.get("params"), dict) else {}
+        if rpc["method"] == "tools/call":
+            tool = f"mcp:tools/call:{params.get('name', '')}"
+            input_data = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        else:
+            tool, input_data = f"mcp:{rpc['method']}", params
+    return replay, tool, input_data
+
+
 # ── AuditMiddleware ─────────────────────────────────────────────────────
 
 
@@ -244,9 +283,16 @@ class AuditMiddleware:
             return
 
         path = scope.get("path", "")
-        if path in _EXCLUDED_PATHS or path.startswith(_SSE_PREFIX):
+        if path in _EXCLUDED_PATHS:
             await self.app(scope, receive, send)
             return
+
+        # An MCP tool call is a JSON-RPC POST to /mcp/messages/: read its body once, replay it to the app, and
+        # audit the method plus tool name (arguments hashed, AC-7.3). The SSE stream (GET) passes untouched and is
+        # audited when it closes; this middleware is raw ASGI, so streaming is unaffected.
+        tool, input_data = path, None
+        if path.startswith(_MCP_PREFIX) and scope.get("method") == "POST":
+            receive, tool, input_data = await _read_jsonrpc(receive, path)
 
         start = time.monotonic()
         status_code = 500
@@ -269,15 +315,17 @@ class AuditMiddleware:
         client = scope.get("client")
         source_ip = client[0] if client else "unknown"
         query_string = scope.get("query_string", b"").decode()
-        query_params = {k: v[0] for k, v in parse_qs(query_string).items()}
-        auth = getattr(scope.get("state"), "auth", None)
+        query_params = input_data if input_data is not None else {k: v[0] for k, v in parse_qs(query_string).items()}
+        # Starlette keeps request.state in scope["state"] as a dict (OIDCAuthMiddleware sets request.state.auth)
+        state = scope.get("state")
+        auth = state.get("auth") if isinstance(state, dict) else getattr(state, "auth", None)
 
         entry = create_audit_entry(
             tenant_id=header_dict.get(b"x-tenant-id", b"anonymous").decode(),
             actor_sub=getattr(auth, "sub", "anonymous"),
             tier=getattr(auth, "tier", "unknown"),
             source_ip=source_ip,
-            tool=path,
+            tool=tool,
             input_data=query_params,
             status="success" if status_code < 400 else "error",
             status_code=status_code,

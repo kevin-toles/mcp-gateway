@@ -20,9 +20,6 @@ _logger = logging.getLogger("mcp_gateway.security")
 # Paths excluded from rate limiting
 _EXCLUDED_PATHS: set[str] = {"/health", "/health/"}
 
-# SSE/streaming paths incompatible with BaseHTTPMiddleware (breaks streaming)
-_SSE_PREFIX: str = "/mcp"
-
 # Window duration in seconds (1 minute)
 _WINDOW_SECONDS: int = 60
 
@@ -45,7 +42,9 @@ class RateLimitMiddleware:
             return
 
         path = scope.get("path", "")
-        if path in _EXCLUDED_PATHS or path.startswith(_SSE_PREFIX):
+        # The MCP route (/mcp: the SSE stream plus each tool-call POST) is counted like every other route; this
+        # middleware is raw ASGI, so streaming is unaffected (ETDI v0.248 BEH-11.11 step 10).
+        if path in _EXCLUDED_PATHS:
             await self.app(scope, receive, send)
             return
 
