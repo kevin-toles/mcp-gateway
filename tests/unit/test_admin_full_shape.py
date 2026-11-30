@@ -115,3 +115,24 @@ def test_the_external_contract_is_importable_but_no_gateway_module_uses_it():
     users = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.py")
                    if p.name != "external_contract.py" and imports_it(p))
     assert not users, users
+
+
+# ETDI-1.0.1849 (AC-ETDI-1.0.467, v0.287): a ring search that ran and found nothing answers 200 with `ring_0: null`
+# plus `rings: {}` (BEH-11.04 step 1: never a placeholder hit), and the Admin gateway passes that through unchanged —
+# not an error, and not a filler hit. Also an absent ring_0 (a reader that drops nulls).
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empty", [{"ring_0": None, "rings": {}}, {"rings": {}}], ids=["ring_0_null", "ring_0_absent"])
+async def test_the_admin_gateway_passes_an_empty_ring_result_through_unchanged(empty):
+    from fastmcp import Client
+
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(empty), status_code=200))
+    server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    async with Client(server) as client:
+        result = await client.call_tool("uss_ring_search", {"q": "nothing matches this"}, raise_on_error=False)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert not result.is_error, text
+    assert json.loads(text) == empty, text
