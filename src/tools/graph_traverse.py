@@ -1,8 +1,7 @@
 """graph_traverse tool handler — breadth-first graph traversal via USS-RS /v1/graph/traverse.
 
-Returns one row per distinct node reachable from one start node within max_depth hops (the start excluded): id, label,
-depth (shortest) and path_types (the hop types of one shortest path), plus returned and total_reached (ETDI §9 OQ#83
-(B)). The route has no MMR or strategy option (USS-RS `GraphTraverseRequest`), so the tool offers none.
+Returns one row per distinct node reachable from one start node within max_depth hops (the start excluded): id, label
+plus depth (shortest) — the external row (ETDI BEH-11.11 step 8, §9 OQ#83 re-decided v0.248). The route has no MMR or strategy option (USS-RS `GraphTraverseRequest`), so the tool offers none.
 """
 
 from src.models.schemas import GraphTraverseInput
@@ -24,7 +23,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     ) -> dict:
         """Walk the Neo4j knowledge graph from one starting node: one row per distinct node reached.
 
-        Each row is {id, label, depth, path_types}; the response also states returned and total_reached.
+        Each row is {id, label, depth}.
 
         Args:
             start_nodes: Exactly one Neo4j node key to start BFS from (e.g. a chapter_id); USS-RS traverses
@@ -32,7 +31,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             relationship_types: Relationship types to follow (None = all types).
                 Common types: SIMILAR_TO, REQUIRES, RELATED_TO, IMPLEMENTS.
             max_depth: Maximum BFS hops from start nodes (1-10, default 3).
-            limit: Maximum nodes returned (1-500, default 50).
+            limit: Maximum rows (1-500, default 50).
         """
         validated = GraphTraverseInput(
             start_nodes=start_nodes,

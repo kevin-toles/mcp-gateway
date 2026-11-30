@@ -34,8 +34,8 @@ tools:
     tags: [graph, query, neo4j]
 
   - name: graph_traverse
-    description: "Walk the Neo4j knowledge graph from one start node (its key, e.g. a chapter_id) up to max_depth hops. Returns one row per distinct node reached (the start excluded), each with id, label, depth (shortest) and path_types (the hop types of one shortest path), nearest first, plus returned (rows sent) and total_reached (distinct nodes within max_depth). Routes to unified-search-rs (:8081) /v1/graph/traverse."
-    when_to_use: "Use when a start node is known and you need its neighborhood; raise limit when total_reached exceeds returned. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
+    description: "Walk the Neo4j knowledge graph from one start node (its key, e.g. a chapter_id) up to max_depth hops. Returns one row per distinct node reached (the start excluded), each with id, label and depth (shortest hop count), nearest first, at most limit rows. Routes to unified-search-rs (:8081) /v1/graph/traverse."
+    when_to_use: "Use when a start node is known and you need its neighborhood; raise limit when the rows fill it. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
     tier: silver
     tags: [graph, traversal, neo4j]
 
@@ -479,7 +479,7 @@ tools:
     tags: [graph, query, neo4j, uss-rs, pending]
 
   - name: uss_graph_traverse
-    description: "Walk the Neo4j knowledge graph on unified-search-rs /v1/graph/traverse from one start node: one row per distinct node reached (the start excluded) with id, label, depth (shortest) and path_types (the hop types of one shortest path), plus returned and total_reached. top_k is the row limit."
+    description: "Walk the Neo4j knowledge graph on unified-search-rs /v1/graph/traverse from one start node: one row per distinct node reached (the start excluded) with id, label and depth (shortest hop count). top_k is the row limit."
     when_to_use: "Same use as graph_traverse (neighborhood expansion from a known node); either tool reaches the same route."
     tier: silver
     tags: [graph, traversal, neo4j, uss-rs, pending]

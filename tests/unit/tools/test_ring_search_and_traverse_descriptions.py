@@ -70,8 +70,21 @@ def test_traverse_descriptions_say_one_row_per_distinct_node(name):
     text = tool["description"] + " " + tool["when_to_use"]
     for stale in ("MMR", "nodes and edges", "one or more starting nodes", "PENDING"):
         assert stale not in text, f"{name}: {stale!r} in {text}"
-    for fact in ("distinct node", "path_types", "total_reached"):
+    for fact in ("distinct node", "id, label", "depth"):
         assert fact in text, f"{name}: {fact!r} missing from {text}"
+
+
+# ETDI-1.0.1694 (AC-ETDI-1.0.420) — BEH-11.11 step 8 (v0.248): "a traverse row is `id`, `label` plus `depth` only
+# (§9 OQ#83, re-decided v0.248, §5.1.8)"; "nothing else visible". The external rows carry no path_types, and the
+# response no returned/total_reached counts, so neither the tool descriptions nor the tools' docstrings promise them.
+@pytest.mark.parametrize("name", ["graph_traverse", "uss_graph_traverse"])
+def test_traverse_descriptions_promise_id_label_depth_only(name):
+    tool = _tool(name)
+    text = tool["description"] + " " + tool["when_to_use"]
+    source = (ROOT / "src" / "tools" / f"{name}.py").read_text()
+    for gone in ("path_types", "total_reached", "returned"):
+        assert gone not in text, f"{name} description: {gone!r} in {text}"
+        assert gone not in source, f"{name}.py still names {gone!r}"
 
 
 def test_the_uss_graph_traverse_module_doc_is_not_pending():   # ETDI-1.0.1659 (AC-.409)

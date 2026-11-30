@@ -1,5 +1,5 @@
 """uss_graph_traverse — unified-search-rs POST /v1/graph/traverse: one row per distinct node reached from one start
-node ({id, label, depth, path_types}), plus returned and total_reached (ETDI §9 OQ#83 (B))."""
+node: {id, label, depth} — the external row (ETDI BEH-11.11 step 8, §9 OQ#83 re-decided v0.248)."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import external_contract
 from src.tool_dispatcher import ToolDispatcher
