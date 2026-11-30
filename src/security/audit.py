@@ -34,6 +34,14 @@ _audit_logger = logging.getLogger("mcp_gateway.audit")
 # Paths excluded from audit logging: monitoring traffic (AC-ETDI-1.0.481, v0.323 — /metrics scrapes were 50,109 of the
 # live log's 50,850 entries on 2026-11-30)
 _EXCLUDED_PATHS: set[str] = {"/health", "/health/", "/metrics", "/metrics/"}
+# Every health and readiness probe, served or not (OQ#113: "health checks out of the audit log"): the /health subtree,
+# /health/ready and /health/live included
+_EXCLUDED_PREFIXES: tuple[str, ...] = ("/health/",)
+
+
+def is_excluded_path(path: str) -> bool:
+    """Whether a request to *path* is monitoring traffic, which writes no audit entry."""
+    return path in _EXCLUDED_PATHS or path.startswith(_EXCLUDED_PREFIXES)
 
 # The MCP route: its JSON-RPC POSTs are audited by method plus tool name
 _MCP_PREFIX: str = "/mcp"
@@ -401,7 +409,7 @@ class AuditMiddleware:
             return
 
         path = scope.get("path", "")
-        if path in _EXCLUDED_PATHS:
+        if is_excluded_path(path):
             await self.app(scope, receive, send)
             return
 
