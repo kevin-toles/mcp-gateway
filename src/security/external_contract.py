@@ -215,6 +215,21 @@ def _ring(body: dict) -> dict:
     return out
 
 
+# A trailing page range on a kept heading (BEH-11.11 step 3, v0.257): "(pages 352-363)", "(page 7)", "(pp. 401-420)",
+# any case, hyphen or en/em dash — the same rule as USS-RS neutral mode (attribution_policy.rs `without_page_range`).
+_TRAILING_PAGE_RANGE = re.compile(r"^(?P<head>.*\S)\s*\((?:pages|page|pp\.|p\.)\s*\d+(?:\s*[-\u2013\u2014]\s*\d+)?\s*\)\s*$",
+                                  re.I | re.S)
+
+
+def _without_page_range(heading: Any) -> Any:
+    """The heading without a trailing page range; a page number inside its text, or a heading that is only a range,
+    stays as it is."""
+    if not isinstance(heading, str):
+        return heading
+    m = _TRAILING_PAGE_RANGE.match(heading)
+    return m.group("head") if m else heading
+
+
 def _item(result: dict, collection: str = "") -> dict:
     """One result from an EnvelopeResult (fields at top level, the chapter heading in `metadata`) or a hit whose
     fields sit in `payload`."""
@@ -223,7 +238,7 @@ def _item(result: dict, collection: str = "") -> dict:
     for out_key, names in _KEPT:
         value = next((s[n] for s in sources for n in names if isinstance(s, dict) and s.get(n) is not None), None)
         if value is not None:
-            item[out_key] = value
+            item[out_key] = _without_page_range(value) if out_key == "chapter_title" else value
     tags = next((s["secondary_tags"] for s in sources if isinstance(s, dict) and isinstance(s.get("secondary_tags"), list)), None)
     if tags:
         item["secondary_tags"] = [{k: t[k] for k in _SECONDARY_TAG_KEPT if k in t} for t in tags if isinstance(t, dict)]
@@ -256,7 +271,7 @@ def _hydrated(item: dict) -> dict:
     if item.get("content") is not None:
         out["content"] = item["content"]
     if item.get("title") is not None:
-        out["chapter_title"] = item["title"]
+        out["chapter_title"] = _without_page_range(item["title"])
     return out
 
 

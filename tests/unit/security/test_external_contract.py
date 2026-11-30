@@ -366,3 +366,51 @@ def test_an_error_audit_entry_carries_the_callers_sub_tier_tenant_and_ip(tmp_pat
     assert (entry["tool"], entry["error_code"]) == ("uss_ring_search", "unavailable")
     assert (entry["actor_sub"], entry["tier"], entry["tenant_id"], entry["source_ip"]) == (
         "agent-7", "silver", "acme", "127.0.0.1"), entry
+
+
+# ── ETDI-1.0.1746 (AC-ETDI-1.0.437): an external heading carries no page range ─────────────────────────────────────
+# BEH-11.11 step 3 (v0.257): "a kept heading's page range is stripped in neutral mode plus on the external path (… e.g.
+# "Segment 38 (pages 352-363)" …)". The AC's test: "Segment 38 (pages 352-363) reads Segment 38 … on the external path in
+# full mode" — USS-RS full mode serves the heading as stored, so the gateway strips it. Bodies: the fixture's hybrid,
+# ring and hydrate shapes with that real heading (Building Web APIs with ASP.NET Core ch38, notes oq96-98-99).
+
+_PAGED = "Segment 38 (pages 352-363)"
+
+
+def test_an_external_heading_from_a_full_mode_result_carries_no_page_range():
+    from src.security.external_contract import project
+
+    hybrid = copy.deepcopy(FIXTURE["hybrid"])
+    hybrid["results"][0]["payload"]["chapter_title"] = _PAGED
+    assert project(hybrid, collection="chapters")["results"][0]["chapter_title"] == "Segment 38"
+
+    hydrate = copy.deepcopy(FIXTURE["hydrate"])
+    hydrate["items"][0]["title"] = _PAGED
+    [item] = project(hydrate)["results"][:1]
+    assert item["chapter_title"] == "Segment 38"
+
+    ring = copy.deepcopy(FIXTURE["ring"])
+    titled = [r for r in _ring_results(ring) if isinstance(r, dict)]
+    for r in titled:
+        (r.get("payload") or r)["chapter_title"] = _PAGED
+    out = project(ring)["results"]
+    assert out and all(i.get("chapter_title") in (None, "Segment 38") for i in out), out
+    assert any(i.get("chapter_title") == "Segment 38" for i in out), out
+
+
+def test_a_page_number_inside_a_heading_or_the_passage_text_stays():
+    from src.security.external_contract import project
+
+    hybrid = copy.deepcopy(FIXTURE["hybrid"])
+    hybrid["results"][0]["payload"]["chapter_title"] = "Tables 1-3 (pages 7,8), Tables 4-7"
+    hybrid["results"][0]["payload"]["content"] = "see Segment 38 (pages 352-363)"
+    [first] = project(hybrid, collection="chapters")["results"][:1]
+    assert first["chapter_title"] == "Tables 1-3 (pages 7,8), Tables 4-7"
+    assert first["content"] == "see Segment 38 (pages 352-363)"
+
+
+def _ring_results(ring: dict) -> list:
+    found = [ring["ring_0"].get("result")] if isinstance(ring.get("ring_0"), dict) else []
+    for rows in (ring.get("rings") or {}).values():
+        found += rows if isinstance(rows, list) else []
+    return [r for r in found if r]
