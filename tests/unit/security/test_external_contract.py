@@ -289,3 +289,78 @@ async def test_the_agent_sees_is_error_with_the_coarse_code_and_no_service_name(
     text = " ".join(getattr(c, "text", "") for c in result.content)
     assert result.is_error and "unavailable" in text
     assert "unified-search-rs" not in text and "HTTP 503" not in text and "Backend" not in text, text
+
+
+# ── .1734 (AC-ETDI-1.0.433, v0.255): an error_detail audit entry names who asked ────────────────────────────────────
+# The contract's audit entry for a backend error carried no actor (tenant "", actor "", tier "", IP ""). It now reads
+# the MCP call's own HTTP request (the POST /mcp/messages/ that OIDCAuthMiddleware authenticated): sub, tier, client IP
+# plus X-Tenant-ID. Shape: main.py's OIDC middleware around the real create_mcp_server at /mcp on uvicorn, a real MCP
+# handshake (initialize, notifications/initialized) then tools/call uss_ring_search whose backend raises 503.
+
+
+def _serve_app(app):
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert server.started
+    return server, thread, f"http://127.0.0.1:{port}"
+
+
+def test_an_error_audit_entry_carries_the_callers_sub_tier_tenant_and_ip(tmp_path, monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+    from unittest.mock import patch
+
+    from src.core.config import Settings
+    from src.security import external_contract
+    from src.security.authn import OIDCAuthMiddleware
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+    from tests.unit.security.test_authn import AUDIENCE, ISSUER, JWKS_RESPONSE, _make_token
+
+    log = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(external_contract, "_audit_log_path", lambda: str(log))
+    dispatcher = AsyncMock()
+    dispatcher.dispatch = AsyncMock(side_effect=BackendUnavailableError("unified-search-rs", "HTTP 503"))
+    mcp = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher,
+                            OutputSanitizer())
+    app = FastAPI()
+    app.mount("/mcp", mcp.http_app(transport="sse"))
+    app.add_middleware(OIDCAuthMiddleware, settings=Settings(
+        AUTH_ENABLED=True, OIDC_JWKS_URL="https://auth.example.com/.well-known/jwks.json",
+        OIDC_ISSUER=ISSUER, OIDC_AUDIENCE=AUDIENCE))
+    headers = {"Authorization": f"Bearer {_make_token({'sub': 'agent-7', 'tier': 'silver'})}", "X-Tenant-ID": "acme"}
+    with patch("src.security.authn._fetch_jwks", new_callable=AsyncMock, return_value=JWKS_RESPONSE):
+        server, thread, base = _serve_app(app)
+        try:
+            with httpx.stream("GET", f"{base}/mcp/sse", headers=headers, timeout=15) as sse:
+                lines = sse.iter_lines()
+                endpoint = next(line for line in lines if line.startswith("data:"))[len("data: "):]
+                post = lambda body: httpx.post(f"{base}{endpoint}", headers=headers, json=body, timeout=10)
+                post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
+                next(line for line in lines if line.startswith("data:") and '"id":1' in line)
+                post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                      "params": {"name": "uss_ring_search", "arguments": {"q": "REST vs gRPC"}}})
+                reply = next(line for line in lines if line.startswith("data:") and '"id":2' in line)
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+    assert '"isError":true' in reply and "unified-search-rs" not in reply, reply
+    entry = json.loads(log.read_text().splitlines()[-1])
+    assert (entry["tool"], entry["error_code"]) == ("uss_ring_search", "unavailable")
+    assert (entry["actor_sub"], entry["tier"], entry["tenant_id"], entry["source_ip"]) == (
+        "agent-7", "silver", "acme", "127.0.0.1"), entry

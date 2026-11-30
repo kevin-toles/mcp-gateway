@@ -86,13 +86,31 @@ def _audit_log_path() -> str:
     return settings.AUDIT_LOG_PATH
 
 
+def _caller() -> tuple[str, str, str, str]:
+    """(tenant, sub, tier, IP) of the MCP call being served (AC-ETDI-1.0.433): FastMCP's current HTTP request is the
+    call's own POST /mcp/messages/, which OIDCAuthMiddleware authenticated into ``scope["state"]["auth"]``. Outside a
+    request (a direct handler call) every part is empty."""
+    try:
+        from fastmcp.server.dependencies import get_http_request
+
+        request = get_http_request()
+    except Exception:
+        return "", "", "", ""
+    state = request.scope.get("state")
+    auth = state.get("auth") if isinstance(state, dict) else getattr(state, "auth", None)
+    client = request.scope.get("client")
+    return (request.headers.get("x-tenant-id", ""), getattr(auth, "sub", "") or "", getattr(auth, "tier", "") or "",
+            client[0] if client else "")
+
+
 def _audit_error(tool: str, status_code: int, coarse: str, body: Any) -> None:
     """Write the backend's error text to the audit log (step 8: "its detail goes to the audit log")."""
     from pathlib import Path
 
     from src.security.audit import create_audit_entry
 
-    entry = create_audit_entry(tenant_id="", actor_sub="", tier="", source_ip="", tool=tool or "unknown",
+    tenant, sub, tier, ip = _caller()
+    entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=tool or "unknown",
                                input_data={}, status="error", status_code=status_code, latency_ms=0.0,
                                error_code=coarse)
     entry.error_detail = json.dumps(body, default=str)[:4000]
