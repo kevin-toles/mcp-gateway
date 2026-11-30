@@ -46,7 +46,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # Map MCP param names → semantic-search API param names
         payload = validated.model_dump()
         payload["limit"] = payload.pop("top_k")
-        payload["min_score"] = payload.pop("threshold")
+        # USS-RS /v1/search/hybrid has no score threshold and refuses unknown fields, so `threshold` is not sent (the
+        # pre-2026-10-26 binary ignored `min_score`; the current one 422s it)
+        payload.pop("threshold", None)
         result = await dispatcher.dispatch(TOOL_NAME, external_contract.outbound(payload))
         return external_contract.project(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

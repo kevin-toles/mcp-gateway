@@ -355,8 +355,9 @@ class TestToolsCallResponse:
     async def test_dispatches_validated_payload(self, mcp_server, mock_dispatcher):
         """Handler validates input via Pydantic before dispatch.
 
-        Note: semantic_search handler renames top_k→limit and threshold→min_score
-        to match the semantic-search API naming convention.
+        Note: semantic_search handler renames top_k→limit. `threshold` is not sent: USS-RS /v1/search/hybrid has no
+        score threshold and refuses unknown fields (HybridSearchRequest deny_unknown_fields), so `min_score` made
+        every call a 422 (live 2026-11-29, after the cd8a899 rebuild).
         """
         async with Client(mcp_server) as client:
             await client.call_tool(
@@ -367,7 +368,7 @@ class TestToolsCallResponse:
         assert payload["query"] == "test"
         assert payload["collection"] == "code"
         assert payload["limit"] == 5
-        assert payload["min_score"] == 0.8
+        assert "min_score" not in payload and "threshold" not in payload
 
 
 # ── tools/call — error handling (AC-8.3) ───────────────────────────────
