@@ -271,3 +271,16 @@ def test_the_rest_routes_dispatched_tool_hands_its_result_to_the_full_entry(tmp_
                               payload={"password": "p-test-not-real"})
     assert entry["full"] is True and entry["full_reason"] == "error"
     assert entry["result"] == {"error": "backend returned HTTP 422"} and entry["input"] == {"password": "[REDACTED]"}
+
+
+# ── .1958: monitoring traffic writes no entry ───────────────────────────
+# 50,109 of the live log's 50,850 entries (98.6%) were /metrics scrapes on 2026-11-30.
+
+
+@pytest.mark.parametrize("path", ["/health", "/metrics", "/metrics/"])
+def test_monitoring_requests_write_no_audit_entry(tmp_path, audit_settings, path):
+    from starlette.testclient import TestClient
+
+    log_path = tmp_path / "a.jsonl"
+    assert TestClient(_middleware_app(log_path)).get(path).status_code == 200
+    assert _entries(log_path) == []
