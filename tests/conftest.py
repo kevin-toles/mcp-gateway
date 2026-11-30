@@ -31,6 +31,6 @@ def _audit_middleware_to_tmp(tmp_path, monkeypatch):
     main = sys.modules.get("src.main")
     node = getattr(getattr(main, "app", None), "middleware_stack", None)
     while node is not None:
-        if isinstance(node, AuditMiddleware) and node.log_path == "logs/audit.jsonl":
+        if isinstance(node, AuditMiddleware):   # the real app's own instance, possibly built in an earlier test
             monkeypatch.setattr(node, "log_path", target)
         node = getattr(node, "app", None)

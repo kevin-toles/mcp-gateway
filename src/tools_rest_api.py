@@ -17,6 +17,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import _INPUT_MODELS
@@ -25,6 +26,7 @@ from src.tools import (
     batch_extract_metadata as batch_extract_metadata_tool,
     convert_pdf_to_json as convert_pdf_to_json_tool,
 )
+from src.security import external_contract
 from src.security.output_sanitizer import OutputSanitizer
 
 logger = logging.getLogger(__name__)
@@ -125,6 +127,31 @@ def _normalize_rest_payload(tool_name: str, payload: dict[str, Any]) -> dict[str
     return normalized
 
 
+async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: dict[str, Any]) -> JSONResponse:
+    """An external tool over REST goes through its own handler, exactly as over MCP (AC-ETDI-1.0.443, BEH-11.11 step
+    8): input validation plus argument mapping, ExternalContract outbound plus projection, coarse errors. A bad
+    argument is ``invalid_request`` naming no field (the validation text goes to the audit log); USS-RS's own error
+    text never reaches the caller."""
+    import importlib
+
+    from fastmcp.exceptions import ToolError
+    from pydantic import ValidationError
+
+    handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
+    try:
+        body = await handler(**payload)
+    except (ValidationError, TypeError) as exc:
+        external_contract._audit_error(tool_name, 400, "invalid_request",
+                                       {"refused": "bad argument on the REST route", "detail": str(exc)})
+        return JSONResponse(status_code=400, content={"error": "invalid_request"})
+    except ToolError as exc:
+        coarse = str(exc)
+        return JSONResponse(status_code=external_contract.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
+    if isinstance(body, dict) and set(body) == {"error"}:
+        return JSONResponse(status_code=external_contract.COARSE_HTTP_STATUS.get(body["error"], 500), content=body)
+    return JSONResponse(status_code=200, content={"tool": tool_name, "body": body})
+
+
 def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
     """Create a router with a REST endpoint for each tool in the dispatcher.
 
@@ -180,6 +207,9 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 await preflight_check(tool_name, Settings())
             except RuntimeError as e:
                 raise HTTPException(status_code=503, detail=str(e)) from e
+
+        if tool_name in external_contract.EXTERNAL_TOOLS:
+            return await _call_external(dispatcher, tool_name, payload)
 
         payload = _normalize_rest_payload(tool_name, payload)
         logger.info("REST tool call: %s (payload: %s)", tool_name, payload)

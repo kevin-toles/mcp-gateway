@@ -1,0 +1,85 @@
+"""ETDI-1.0.1764 (AC-ETDI-1.0.443): the REST tools route keeps the external contract.
+
+`POST /api/v1/tools/{name}` forwarded the caller's arguments to USS-RS untouched and returned USS-RS's raw error text.
+Live 2026-11-29 (A1 report): `semantic_search` with `top_k` came back as a 422 whose detail named the field plus USS-RS's
+whole HybridSearchRequest field list. For the 15 external tools the route now runs the tool's own handler, the same as MCP
+(validation, argument mapping, ExternalContract outbound plus projection, coarse errors). A bad argument is a coarse
+`invalid_request` that names no field; a ring search comes back as the flat external list.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.core.config import Settings
+from src.tool_dispatcher import ToolDispatcher
+from src.tools_rest_api import create_tools_router
+
+FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "uss_responses_oq95.json").read_text())
+FORBIDDEN = {"score", "rank", "rings", "ring_0", "ring_level", "edge_type", "path_types", "provenance_chains",
+             "training_signal", "reason", "relevance", "vector_score", "graph_score", "chapter_id", "book_title"}
+# step 8 forbids the `suggested_searches` reason and relevance, not the suggestions themselves
+
+
+def _client(body: dict, status: int = 200):
+    dispatcher = ToolDispatcher(Settings())
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(body), status_code=status, elapsed_ms=1.0))
+    app = FastAPI()
+    app.include_router(create_tools_router(dispatcher))
+    return TestClient(app, raise_server_exceptions=False), dispatcher
+
+
+def _keys(v, acc):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            acc.add(k)
+            _keys(x, acc)
+    elif isinstance(v, list):
+        for x in v:
+            _keys(x, acc)
+    return acc
+
+
+@pytest.mark.parametrize("args", [{"query": "fencing tokens", "top_k": "many"}, {"query": "fencing tokens", "top_k": -5},
+                                  {"query": "fencing tokens", "bogus": 1}], ids=["not_an_int", "below_one", "unknown"])
+def test_a_rest_call_with_a_bad_argument_gets_a_coarse_invalid_request_naming_no_field(args):
+    client, dispatcher = _client(FIXTURE["hybrid"])
+    resp = client.post("/api/v1/tools/semantic_search", json=args)
+    assert resp.status_code == 400, resp.text
+    assert resp.json() == {"error": "invalid_request"}
+    dispatcher.dispatch.assert_not_awaited()
+
+
+def test_a_uss_rs_error_on_the_rest_route_names_no_field():
+    real_422 = {"error": "backend returned HTTP 422", "detail": "Failed to deserialize the JSON body into the target type: "
+                "top_k: unknown field `top_k`, expected one of `q`, `query`, `embedding`"}
+    client, _ = _client(real_422, status=422)
+    resp = client.post("/api/v1/tools/semantic_search", json={"query": "fencing tokens"})
+    assert resp.status_code == 400 and resp.json() == {"error": "invalid_request"}, resp.text
+    assert "top_k" not in resp.text and "deserialize" not in resp.text
+
+
+def test_a_rest_ring_search_returns_the_flat_external_shape():
+    client, dispatcher = _client(FIXTURE["ring"])
+    resp = client.post("/api/v1/tools/uss_ring_search", json={"q": FIXTURE["query"]})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()["body"]
+    assert isinstance(body["results"], list) and body["results"]
+    assert not _keys(body, set()) & FORBIDDEN, sorted(_keys(body, set()) & FORBIDDEN)
+    sent = dispatcher.dispatch.await_args
+    assert "include_internal" not in json.dumps(sent.args[1:] + tuple(sent.kwargs.values()), default=str)
+
+
+def test_a_rest_semantic_search_maps_its_arguments_like_mcp():
+    client, dispatcher = _client(FIXTURE["hybrid"])
+    resp = client.post("/api/v1/tools/semantic_search", json={"query": "fencing tokens", "top_k": 3})
+    assert resp.status_code == 200, resp.text
+    payload = dispatcher.dispatch.await_args.args[1]
+    assert payload["limit"] == 3 and "top_k" not in payload and "min_score" not in payload

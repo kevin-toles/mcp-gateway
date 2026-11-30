@@ -151,6 +151,18 @@ def coarse_errors(tool: str):
     return wrap
 
 
+# The 15 USS-backed result tools the external contract covers (step 8; mcp-gateway c2e7c7a), on every front door:
+# MCP and the REST tools route (AC-ETDI-1.0.443).
+EXTERNAL_TOOLS: frozenset[str] = frozenset(
+    "ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern pattern_search "
+    "diagram_search foundation_search uss_scientific_search uss_ring_search graph_traverse uss_graph_traverse "
+    "uss_hydrate".split())
+
+# The HTTP status a coarse error answers with on the REST route.
+COARSE_HTTP_STATUS: dict[str, int] = {"invalid_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
+                                      "rate_limited": 429, "unavailable": 503, "internal_error": 500}
+
+
 _RAW_POINT_ID = re.compile(
     r"^(?:[a-z0-9_]+_)?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$", re.I)
 
