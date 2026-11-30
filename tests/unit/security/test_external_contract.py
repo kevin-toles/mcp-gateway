@@ -366,7 +366,12 @@ def test_an_error_audit_entry_carries_the_callers_sub_tier_tenant_and_ip(tmp_pat
             server.should_exit = True
             thread.join(timeout=10)
     assert '"isError":true' in reply and "unified-search-rs" not in reply, reply
-    entry = json.loads(log.read_text().splitlines()[-1])
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    # the error-detail entry, plus (AC-ETDI-1.0.451) the call's outcome entry, both naming the caller
+    [entry] = [e for e in entries if e["tool"] == "uss_ring_search"]
+    [outcome] = [e for e in entries if e["tool"] == "mcp:tools/call:uss_ring_search"]
+    assert (outcome["status"], outcome["error_code"]) == ("error", "unavailable"), outcome
+    assert (outcome["actor_sub"], outcome["tier"], outcome["tenant_id"]) == ("agent-7", "silver", "acme"), outcome
     assert (entry["tool"], entry["error_code"]) == ("uss_ring_search", "unavailable")
     assert (entry["actor_sub"], entry["tier"], entry["tenant_id"], entry["source_ip"]) == (
         "agent-7", "silver", "acme", "127.0.0.1"), entry

@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from src.tool_dispatcher import ToolDispatcher
@@ -187,7 +187,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             503: {"description": "Preflight dependency check failed"},
         },
     )
-    async def call_tool(tool_name: str, payload: dict[str, Any], diagnostics: bool = False) -> dict:
+    async def call_tool(tool_name: str, payload: dict[str, Any], request: Request, diagnostics: bool = False) -> dict:
         """Call a tool by name via REST (LLM-friendly). Preflight check is diagnostics-only."""
         from src.core.config import Settings
         from src.preflight import preflight_check
@@ -244,6 +244,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 detail=f"Tool '{tool_name}' dispatch failed: {exc}",
             ) from exc
 
+        request.state.audit_status_code = result.status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
         return {
             "tool": tool_name,
             "status_code": result.status_code,

@@ -322,6 +322,17 @@ class AuditMiddleware:
         # Starlette keeps request.state in scope["state"] as a dict (OIDCAuthMiddleware sets request.state.auth)
         state = scope.get("state")
         auth = state.get("auth") if isinstance(state, dict) else getattr(state, "auth", None)
+        # AC-ETDI-1.0.451: the outcome is the real result. A route that answers 200 around a failed backend call (the
+        # REST tools wrapper) reports the backend's status in request.state.audit_status_code. Over SSE an MCP tools/call
+        # POST is answered 202 before the tool runs, so it is "accepted"; FastMCP's audit middleware
+        # (external_contract.validation_error_middleware) writes the call's real outcome.
+        reported = state.get("audit_status_code") if isinstance(state, dict) else getattr(state, "audit_status_code", None)
+        if isinstance(reported, int):
+            status_code = reported
+        if tool.startswith("mcp:tools/call:") and status_code == 202:
+            outcome = "accepted"
+        else:
+            outcome = "success" if status_code < 400 else "error"
 
         entry = create_audit_entry(
             tenant_id=header_dict.get(b"x-tenant-id", b"anonymous").decode(),
@@ -330,7 +341,7 @@ class AuditMiddleware:
             source_ip=source_ip,
             tool=tool,
             input_data=query_params,
-            status="success" if status_code < 400 else "error",
+            status=outcome,
             status_code=status_code,
             latency_ms=round(latency_ms, 2),
             context=AuditContext(request_id=request_id),

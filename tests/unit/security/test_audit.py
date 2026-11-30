@@ -454,3 +454,80 @@ class TestAuditMiddleware:
         # Health should not produce audit entries
         if log_path.exists():
             assert log_path.read_text().strip() == ""
+
+
+# ── ETDI-1.0.1784 (AC-ETDI-1.0.451, v0.264): the audit outcome is the real result ─────────────────────────────────────
+# Measured live 2026-11-29 (notes oq108-validation-errors-2026-11-29): failed MCP tool calls were audited
+# `mcp:tools/call:<name>` status "success" 202 — over SSE the POST is answered 202 before the tool runs — and a REST call
+# whose backend returned 422 was audited "success" 200 (the REST wrapper answers 200).
+
+
+class TestAuditOutcomeIsTheRealResult:
+    def test_an_mcp_tools_call_post_is_accepted_not_success(self, tmp_path) -> None:
+        from starlette.responses import Response
+        from starlette.testclient import TestClient
+
+        log_path = tmp_path / "audit.jsonl"
+
+        async def accepted(scope, receive, send):
+            await Response(status_code=202)(scope, receive, send)
+
+        client = TestClient(AuditMiddleware(accepted, log_path=str(log_path)))
+        client.post("/mcp/messages/?session_id=abc", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                            "params": {"name": "semantic_search", "arguments": {"query": "x"}}})
+        [entry] = [json.loads(line) for line in log_path.read_text().splitlines()]
+        assert entry["tool"] == "mcp:tools/call:semantic_search" and entry["status"] == "accepted", entry
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("args", "backend", "code"), [
+        ({"query": "fencing tokens", "top_k": 0}, None, "invalid_request"),
+        ({"query": "fencing tokens"}, (422, {"error": "backend returned HTTP 422", "detail": "unknown field"}), "invalid_request"),
+        ({"query": "fencing tokens"}, (200, {"results": []}), None),
+    ], ids=["validation", "backend_422", "success"])
+    async def test_an_mcp_tool_call_writes_its_real_outcome(self, args, backend, code) -> None:
+        from pathlib import Path
+        from unittest.mock import AsyncMock, MagicMock
+
+        from fastmcp import Client
+
+        from src.security import external_contract
+        from src.security.output_sanitizer import OutputSanitizer
+        from src.server import create_mcp_server
+        from src.tool_registry import ToolRegistry
+
+        dispatcher = MagicMock()
+        if backend:
+            dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=backend[1], status_code=backend[0]))
+        server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+        async with Client(server) as client:
+            await client.call_tool("semantic_search", args, raise_on_error=False)
+        log = Path(external_contract._audit_log_path())
+        outcomes = [e for e in map(json.loads, log.read_text().splitlines()) if e["tool"] == "mcp:tools/call:semantic_search"]
+        assert len(outcomes) == 1, outcomes
+        [o] = outcomes
+        assert (o["status"], o["error_code"]) == (("error", code) if code else ("success", None)), o
+        assert o["input_hash"], o   # arguments hashed, as on every audit entry
+
+    def test_a_rest_call_whose_backend_returned_422_is_audited_as_an_error(self, tmp_path) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+
+        from fastapi import FastAPI
+        from starlette.testclient import TestClient
+
+        from src.core.config import Settings
+        from src.security.external_contract import EXTERNAL_TOOLS
+        from src.tool_dispatcher import ToolDispatcher
+        from src.tools_rest_api import create_tools_router
+
+        dispatcher = ToolDispatcher(Settings())
+        tool = next(n for n in sorted(dispatcher.routes) if n not in EXTERNAL_TOOLS and n not in
+                    {"convert_pdf", "convert_pdf_to_json", "batch_extract_metadata", "batch_enrich_metadata"})
+        dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"error": "backend returned HTTP 422"}, status_code=422,
+                                                               elapsed_ms=1.0))
+        log_path = tmp_path / "audit.jsonl"
+        app = FastAPI()
+        app.include_router(create_tools_router(dispatcher))
+        app.add_middleware(AuditMiddleware, log_path=str(log_path))
+        TestClient(app).post(f"/api/v1/tools/{tool}", json={})
+        [entry] = [json.loads(line) for line in log_path.read_text().splitlines()]
+        assert (entry["status"], entry["status_code"]) == ("error", 422), (tool, entry)

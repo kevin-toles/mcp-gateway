@@ -132,6 +132,25 @@ def _validation_text(exc: Any) -> str:
     return "\n".join(lines)
 
 
+def _audit_outcome(tool: str, arguments: dict, coarse: str | None) -> None:
+    """The real outcome of one MCP tool call (AC-ETDI-1.0.451): ``mcp:tools/call:<tool>`` with status success, or error
+    plus its coarse code; arguments hashed like every audit entry. The HTTP POST that carried it is only "accepted"."""
+    from pathlib import Path
+
+    from src.security.audit import create_audit_entry
+
+    tenant, sub, tier, ip = _caller()
+    entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=f"mcp:tools/call:{tool}",
+                               input_data=arguments if isinstance(arguments, dict) else {},
+                               status="error" if coarse else "success",
+                               status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
+                               error_code=coarse)
+    path = Path(_audit_log_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(entry.to_json() + "\n")
+
+
 def validation_error_middleware():
     """FastMCP middleware: a tool call refused for its arguments — by FastMCP's own signature check (a missing or
     wrongly typed argument) or by the handler's input model — reaches the agent as ``_validation_text`` (AC-ETDI-1.0.448),
@@ -142,15 +161,26 @@ def validation_error_middleware():
 
     class _CleanValidationErrors(Middleware):
         async def on_call_tool(self, context, call_next):
+            name = getattr(context.message, "name", "") or "unknown"
+            arguments = getattr(context.message, "arguments", None) or {}
             try:
-                return await call_next(context)
+                result = await call_next(context)
             except ValidationError as exc:
+                _audit_outcome(name, arguments, "invalid_request")
                 raise ToolError(_validation_text(exc)) from None
             except ToolError as exc:
                 cause = exc.__cause__ or exc.__context__
                 if isinstance(cause, ValidationError):
+                    _audit_outcome(name, arguments, "invalid_request")
                     raise ToolError(_validation_text(cause)) from None
+                _audit_outcome(name, arguments, str(exc) if str(exc) in COARSE_HTTP_STATUS else "internal_error")
                 raise
+            except Exception:
+                _audit_outcome(name, arguments, "internal_error")
+                raise
+            failed = bool(getattr(result, "is_error", False))
+            _audit_outcome(name, arguments, "internal_error" if failed else None)
+            return result
 
     return _CleanValidationErrors()
 
