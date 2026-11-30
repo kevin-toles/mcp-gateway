@@ -44,3 +44,34 @@ async def test_a_hybrid_tool_sends_only_fields_uss_rs_accepts(tool):
     await handler(query="fencing tokens to prevent split brain")
     for call in dispatcher.dispatch.await_args_list:
         assert not set(call.args[1]) - accepted, (tool, sorted(set(call.args[1]) - accepted))
+
+
+# ETDI-1.0.1768 (AC-ETDI-1.0.445, v0.261; decoupled from Phase 2 ids v0.275): uss_hydrate sends USS-RS's hydrate request
+# shape — `retrieval_session_id` plus `hydrate` (uss-core/src/token_advisor.rs `HydrateRequest`, read here through
+# POC_ROOT) — never a bare {"ids"} body (measured live 2026-11-29: 422 "missing field `retrieval_session_id`"). A
+# collection rides in each id as USS-RS's own `{collection}_{point id}` form (hydrate.rs `plan_lookups`).
+TOKEN_ADVISOR = Path(os.environ.get("POC_ROOT", REPO.parent)) / "unified-search-rs" / "uss-core" / "src" / "token_advisor.rs"
+
+
+def _hydrate_request_fields() -> dict[str, str]:
+    if not TOKEN_ADVISOR.exists():
+        pytest.skip(f"{TOKEN_ADVISOR} not present")
+    body = re.search(r"pub struct HydrateRequest \{(.*?)\n\}", TOKEN_ADVISOR.read_text(), re.S).group(1)
+    return dict(re.findall(r"^\s*pub (\w+): ([^,]+),", body, re.M))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("args", "ids"), [
+    ({"ids": ["6c6f761d-7636-5c94-8ae2-58a271eb6a74"]}, ["6c6f761d-7636-5c94-8ae2-58a271eb6a74"]),
+    ({"ids": ["6c6f761d-7636-5c94-8ae2-58a271eb6a74"], "collection": "chapters"},
+     ["chapters_6c6f761d-7636-5c94-8ae2-58a271eb6a74"]),
+], ids=["bare", "with_collection"])
+async def test_uss_hydrate_sends_uss_rs_hydrate_request_shape(args, ids):
+    fields = _hydrate_request_fields()
+    assert fields == {"retrieval_session_id": "String", "hydrate": "Vec<String>"}, fields
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"items": []}, status_code=200))
+    await importlib.import_module("src.tools.uss_hydrate").create_handler(dispatcher, OutputSanitizer())(**args)
+    payload = dispatcher.dispatch.await_args.args[1]
+    assert set(payload) == set(fields), payload
+    assert isinstance(payload["retrieval_session_id"], str) and payload["hydrate"] == ids, payload
