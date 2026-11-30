@@ -69,10 +69,11 @@ runtime = "native"
 # Model-heavy: release memory fast — 10 min Hot, then straight to Cold (no Warm hold).
 # CODE_LINE_MODEL_DIR (ETDI §7, required, no default): the verified code-detection bundle (BEH-01.12 step 6);
 # docker-compose.platform.yml binds the same folder read-only (tests/unit/test_cos_required_settings_parity.py).
+# Double quotes only: HWC wraps the spawn in sh -c '...', so a single quote here ends the wrapper (COS exits 0 at spawn).
 hot_idle_secs = 600
 warm_idle_secs = 0
 ready_path = "/ready"
-spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CODE_LINE_MODEL_DIR='/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19' .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
+spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
 
 [services.audit-service]
 port = 8084
