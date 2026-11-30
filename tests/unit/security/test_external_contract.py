@@ -159,3 +159,21 @@ async def test_no_external_tool_returns_a_listed_field_or_sends_include_internal
     assert keys <= ALLOWED_KEYS, sorted(keys - ALLOWED_KEYS)
     for call in dispatcher.dispatch.await_args_list:
         assert "include_internal" not in (call.args[1] if len(call.args) > 1 else call.kwargs.get("payload", {}))
+
+
+# ── The coarse state is not emitted yet (orchestrator 2026-11-29: "Don't emit "complete" or "nothing" from guesses") ─
+# BEH-11.11 step 8 names "the coarse result state of §9 OQ#94 (complete, partial, nothing above the floor)", but no
+# value can be computed honestly today: OQ#94 leaves its field name, shape plus partial counting OPEN, USS-RS sends no
+# partial signal when a ring times out (§9 OQ#33 (a)), and `USS_RELEVANCE_FLOOR` has no measured value (step 10).
+# This pins the absence, so adding the state is a deliberate change that edits this test.
+
+_STATE_NAMES = {"state", "status", "result_state", "coarse_state", "complete", "partial"}
+
+
+@pytest.mark.parametrize("body", ["ring", "hybrid", "hydrate", "traverse"])
+def test_no_external_response_carries_a_coarse_state_yet(body):
+    from src.security.external_contract import ALLOWED_KEYS, project
+
+    out = project(copy.deepcopy(FIXTURE[body]), collection="chapters")
+    assert not _keys(out, set()) & _STATE_NAMES
+    assert not ALLOWED_KEYS & _STATE_NAMES
