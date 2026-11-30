@@ -38,7 +38,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         Args:
             query: Natural language question or concept to retrieve knowledge for.
             limit: Maximum results to return (1-50, default 10).
-            expand_taxonomy: Expand query via Neo4j SIMILAR_TO edges for related
+            expand_taxonomy: Expand the query through related concepts for related
                 concepts. Default True (disable only for exact-match queries).
             mmr_rerank: Apply Maximal Marginal Relevance reranking for diversity.
                 Useful when results from multiple collections are too similar.

@@ -22,13 +22,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         max_depth: int = 3,
         limit: int = 50,
     ) -> dict:
-        """Walk the Neo4j knowledge graph from one starting node: one row per distinct node reached.
+        """Walk the knowledge graph from one starting node: one row per distinct node reached.
 
         Each row is {id, label, depth}.
 
         Args:
-            start_nodes: Exactly one Neo4j node key to start BFS from; USS-RS traverses
-                from a single start node.
+            start_nodes: Exactly one node key to start from (the walk has a single start node).
             relationship_types: Relationship types to follow (None = all types).
                 Common types: SIMILAR_TO, REQUIRES, RELATED_TO, IMPLEMENTS.
             max_depth: Maximum BFS hops from start nodes (1-10, default 3).
@@ -44,7 +43,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # relationship_types, max_depth plus limit, from one start node; any other name is a 422 or silently ignored.
         if len(validated.start_nodes) != 1:
             raise ValueError(
-                "graph_traverse traverses from exactly one start node (USS-RS /v1/graph/traverse start_node_id); "
+                "graph_traverse traverses from exactly one start node; "
                 f"got {len(validated.start_nodes)}"
             )
         payload: dict = {

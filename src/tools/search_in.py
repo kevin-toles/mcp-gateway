@@ -48,7 +48,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             query: The question or concept to search for.
             source: Knowledge shelf to search. One of:
                 - "textbooks" — textbook chapter prose (default)
-                - "code" — CRE code implementation examples
+                - "code" — code implementation examples
                 - "patterns" — design pattern / anti-pattern instances
                 - "diagrams" — architecture ASCII diagrams
             max_results: Maximum number of results to return (default 5).

@@ -45,12 +45,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         - MMR traversal: mmr_rerank=True — diversity-aware reranking via MMR
         - Score traversal: mmr_rerank=False, semantic_weight controls score mix
         - Custom traversal: focus_areas + focus_keywords + include_graph for domain-specific scoring
-        - Taxonomy-expanded: expand_taxonomy=True — expands query via Neo4j SIMILAR_TO edges
+        - Taxonomy-expanded: expand_taxonomy=True — expands the query through related concepts
 
         Args:
             source: Knowledge collection to search. One of:
                 - "all"       — search across all collections (default)
-                - "code"      — CRE code implementation examples
+                - "code"      — code implementation examples
                 - "docs"      — documentation
                 - "textbooks" — textbook chapter prose
         """

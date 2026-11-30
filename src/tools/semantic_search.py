@@ -32,7 +32,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         Args:
             source: Knowledge collection to search. One of:
                 - "all"       — search across all collections (default)
-                - "code"      — CRE code implementation examples
+                - "code"      — code implementation examples
                 - "docs"      — documentation
                 - "textbooks" — textbook chapter prose
         """

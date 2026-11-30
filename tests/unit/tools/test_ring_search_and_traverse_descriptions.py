@@ -147,3 +147,36 @@ async def test_no_external_tool_description_names_a_collection_or_a_chapter_id()
             if hits:
                 found[tool.name] = hits
     assert not found, found
+
+
+# ETDI-1.0.1736 (AC-ETDI-1.0.434, v0.256) — no external tool description or input-schema description may name a
+# service, store, model, port or route ("unified-search-rs (:8081)", "Qdrant", "CLIP cross-modal encoding (512-dim)",
+# "/v1/search/hybrid" and the like). knowledge_refine's `collection` values stay an open part of §9 OQ#101.
+_IMPLEMENTATION = re.compile(
+    r"unified-search(-rs)?|\bUSS(-RS)?\b|Qdrant|Neo4j|Redis|\bCLIP\b|nomic|SBERT|MiniLM|\bHNSW\b|\bRust\b|"
+    r"localhost|:\d{4}\b|/v1/[\w/]*|\b\d{3,4}-dim\b|cross-modal|\bCRE\b|\bVRE\b", re.I)
+
+
+@pytest.mark.asyncio
+async def test_no_external_tool_description_names_a_service_store_model_port_or_route():
+    from unittest.mock import AsyncMock
+
+    from fastmcp import Client
+
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), AsyncMock(), OutputSanitizer())
+    found = {}
+    async with Client(server) as client:
+        for tool in await client.list_tools():
+            if tool.name not in _EXTERNAL:
+                continue
+            texts = [tool.description or ""] + [
+                p.get("description", "") for name, p in tool.inputSchema.get("properties", {}).items()
+                if (tool.name, name) != ("knowledge_refine", "collection")]
+            hits = sorted({m.group(0) for t in texts for m in _IMPLEMENTATION.finditer(t)})
+            if hits:
+                found[tool.name] = hits
+    assert not found, found
