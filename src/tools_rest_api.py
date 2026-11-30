@@ -200,6 +200,12 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         from src.core.config import Settings
         from src.preflight import preflight_check
 
+        # AC-ETDI-1.0.452 (v0.268): an external tool goes to its own handler before any route lookup — ask and
+        # search_in have no dispatcher route of their own. The diagnostics preflight is not run for them: its 503
+        # carries the preflight's text, which the external contract never passes through.
+        if tool_name in external_contract.EXTERNAL_TOOLS:
+            return await _call_external(dispatcher, tool_name, payload)
+
         route = dispatcher.get_route(tool_name)
         if route is None:
             # AC-ETDI-1.0.452: coarse, naming no tool — neither the one asked for nor the catalogue (GET / lists names)
@@ -211,9 +217,6 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 await preflight_check(tool_name, Settings())
             except RuntimeError as e:
                 raise HTTPException(status_code=503, detail=str(e)) from e
-
-        if tool_name in external_contract.EXTERNAL_TOOLS:
-            return await _call_external(dispatcher, tool_name, payload)
 
         payload = _normalize_rest_payload(tool_name, payload)
         logger.info("REST tool call: %s (payload: %s)", tool_name, payload)

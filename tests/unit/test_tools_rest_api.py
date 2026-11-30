@@ -102,8 +102,9 @@ def test_the_rest_tool_listing_names_no_backend_host_port_or_route():
 
 # ETDI-1.0.1790 (AC-ETDI-1.0.452, v0.267): an unknown REST tool is a coarse not_found naming no tool. Live 2026-11-29
 # (notes live-verify-446b686-2026-11-29): POST /api/v1/tools/ask → 404 "Tool 'ask' not found. Available: <every tool>".
-# Whether ask and search_in get REST routes is §9 OQ#104 — not here.
-@pytest.mark.parametrize("name", ["ask", "search_in", "no_such_tool_for_rest_test"])
+# ask and search_in were the live example; since v0.268 they are reachable (.1794, below), so the unknown names here are
+# made up.
+@pytest.mark.parametrize("name", ["no_such_tool_for_rest_test", "graph_query_typo"])
 def test_an_unknown_rest_tool_is_a_coarse_not_found_naming_no_tool(name):
     client, dispatcher = _client({})
     resp = client.post(f"/api/v1/tools/{name}", json={"query": "fencing tokens"})
@@ -112,3 +113,15 @@ def test_an_unknown_rest_tool_is_a_coarse_not_found_naming_no_tool(name):
     for tool in ("semantic_search", "graph_query", "Available", name):
         assert tool not in resp.text, f"{tool!r} in {resp.text!r}"
     dispatcher.dispatch.assert_not_awaited()
+
+
+# ETDI-1.0.1794 (AC-ETDI-1.0.452 widened, v0.268): every external tool is reachable over REST through its own handler —
+# ask and search_in included. They have no dispatcher route of their own (they dispatch as hybrid_search /
+# knowledge_refine), so the route lookup came first and refused them.
+@pytest.mark.parametrize(("name", "dispatched_as"), [("ask", "hybrid_search"), ("search_in", "knowledge_refine")])
+def test_ask_and_search_in_reach_their_own_handlers_over_rest(name, dispatched_as):
+    client, dispatcher = _client(FIXTURE["hybrid"])
+    resp = client.post(f"/api/v1/tools/{name}", json={"query": "fencing tokens to prevent split brain"})
+    assert resp.status_code == 200, resp.text
+    assert isinstance(resp.json()["body"]["results"], list)
+    assert dispatcher.dispatch.await_args.args[0] == dispatched_as
