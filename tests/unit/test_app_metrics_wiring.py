@@ -27,10 +27,13 @@ def _total(**labels: str) -> float:
 
 
 @pytest.fixture
-def app():
-    from src.main import app
+def app(monkeypatch):
+    # dev mode, as the dev launch paths set it: authentication defaults on (AC-ETDI-1.0.438, v0.257), and these tests
+    # are about metrics, not auth (tests/unit/security/test_authn.py covers authenticated routes)
+    import src.main
 
-    return app
+    monkeypatch.setattr(src.main.settings, "AUTH_ENABLED", False)
+    return src.main.app
 
 
 @pytest.fixture

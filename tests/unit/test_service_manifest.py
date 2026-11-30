@@ -107,3 +107,12 @@ def test_hpsc_validation_service_restart_uses_rust(manifest):
     cmd = settings.HEALTH_PROXY_SERVICE_CONFIG["validation-service"]["restart_command"]
     assert "validation-service/rust" in cmd
     assert "uvicorn" not in cmd
+
+
+# ETDI-1.0.1750 (AC-ETDI-1.0.438), BEH-11.11 step 8 (v0.257): "mcp-gateway authentication is on unless dev turns it off
+# explicitly". The AC's test: "the HWC spawn env … set[s] it false". Settings reads it as MCP_GATEWAY_AUTH_ENABLED
+# (env_prefix "MCP_GATEWAY_", src/core/config.py).
+def test_the_hwc_gateway_spawn_turns_auth_off_explicitly_for_dev(manifest):
+    spawn = manifest["mcp-gateway"]["spawn"]
+    before_uvicorn = spawn.split("uvicorn src.main:app")[0]
+    assert "MCP_GATEWAY_AUTH_ENABLED=false" in before_uvicorn, spawn

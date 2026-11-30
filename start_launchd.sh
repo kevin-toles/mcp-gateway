@@ -4,4 +4,5 @@
 /usr/sbin/lsof -ti:8087 | xargs kill -9 2>/dev/null || true
 sleep 1
 cd "$(dirname "$0")"
-exec .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087
+# dev turns authentication off explicitly; the gateway default is on (AC-ETDI-1.0.438, v0.257)
+exec env MCP_GATEWAY_AUTH_ENABLED=false .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087

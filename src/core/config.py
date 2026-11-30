@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     OIDC_JWKS_URL: str = ""  # JWKS endpoint for JWT validation
     OIDC_ISSUER: str = ""  # Expected JWT issuer
     OIDC_AUDIENCE: str = "ai-platform-tools"
-    AUTH_ENABLED: bool = False  # Disabled for dev, enabled for prod
+    AUTH_ENABLED: bool = True  # fail safe (AC-ETDI-1.0.438, v0.257); dev sets MCP_GATEWAY_AUTH_ENABLED=false explicitly
 
     # ── Phase feature flags ──────────────────────────────────────────
     # All default False — flip via env var; existing behaviour is
