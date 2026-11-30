@@ -207,9 +207,12 @@ def create_mcp_server(
     Returns:
         A configured ``FastMCP`` instance ready for SSE/HTTP transport.
     """
+    from src.security.external_contract import validation_error_middleware
+
     mcp = FastMCP(
         name="mcp-gateway",
     )
+    mcp.add_middleware(validation_error_middleware())   # AC-ETDI-1.0.448
 
     for tool_def in registry.list_all():
         factory = _HANDLER_FACTORIES.get(tool_def.name)

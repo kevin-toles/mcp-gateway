@@ -121,6 +121,40 @@ def _audit_error(tool: str, status_code: int, coarse: str, body: Any) -> None:
         f.write(entry.to_json() + "\n")
 
 
+def _validation_text(exc: Any) -> str:
+    """A validation error in its usual shape — count, then each parameter plus its rule — without the input model's
+    class name, the echoed input value or type, or the validation library's URL (AC-ETDI-1.0.448). Whether even the
+    parameter is named is §9 OQ#108, still open."""
+    errors = exc.errors(include_url=False, include_input=False, include_context=False)
+    lines = [f"{len(errors)} validation error{'s' if len(errors) != 1 else ''}"]
+    for e in errors:
+        lines += [".".join(str(part) for part in e["loc"]) or "arguments", f"  {e['msg']}"]
+    return "\n".join(lines)
+
+
+def validation_error_middleware():
+    """FastMCP middleware: a tool call refused for its arguments — by FastMCP's own signature check (a missing or
+    wrongly typed argument) or by the handler's input model — reaches the agent as ``_validation_text`` (AC-ETDI-1.0.448),
+    never the library's text with the echoed input, the model's class name or the library URL."""
+    from fastmcp.exceptions import ToolError
+    from fastmcp.server.middleware import Middleware
+    from pydantic import ValidationError
+
+    class _CleanValidationErrors(Middleware):
+        async def on_call_tool(self, context, call_next):
+            try:
+                return await call_next(context)
+            except ValidationError as exc:
+                raise ToolError(_validation_text(exc)) from None
+            except ToolError as exc:
+                cause = exc.__cause__ or exc.__context__
+                if isinstance(cause, ValidationError):
+                    raise ToolError(_validation_text(cause)) from None
+                raise
+
+    return _CleanValidationErrors()
+
+
 def coarse_errors(tool: str):
     """Decorate a tool handler so a dispatcher exception fails the call with only its coarse code (step 8, v0.252).
 

@@ -414,3 +414,33 @@ def _ring_results(ring: dict) -> list:
     for rows in (ring.get("rings") or {}).values():
         found += rows if isinstance(rows, list) else []
     return [r for r in found if r]
+
+
+# ── ETDI-1.0.1778 (AC-ETDI-1.0.448, v0.264): an MCP validation error names no internal class, input value or URL ─────
+# Measured live 2026-11-29 (notes oq108-validation-errors-2026-11-29): semantic_search top_k=0 came back as
+# "1 validation error for SemanticSearchInput / top_k / … [type=greater_than_equal, input_value=0, input_type=int] / For
+# further information visit https://errors.pydantic.dev/…". Whatever §9 OQ#108 decides, the class name, the echoed input
+# plus the validation library's URL never reach the agent; the parameter plus its rule keep their shape until then.
+
+@pytest.mark.parametrize(("tool", "args", "named", "rule"), [
+    ("semantic_search", {"query": "fencing tokens", "top_k": 0}, "top_k", "greater than or equal to 1"),  # the handler's model
+    ("uss_hydrate", {}, "ids", "Missing required argument"),                       # FastMCP's own argument check
+    ("semantic_search", {"query": "fencing tokens", "top_k": "many"}, "top_k", "valid integer"),
+], ids=["model_rule", "missing_argument", "wrong_type"])
+async def test_an_mcp_validation_error_names_no_internal_class_input_value_or_url(tool, args, named, rule):
+    from fastmcp import Client
+
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    dispatcher = MagicMock()
+    dispatcher.dispatch = AsyncMock()
+    server = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    async with Client(server) as client:
+        result = await client.call_tool(tool, args, raise_on_error=False)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert result.is_error, text
+    for leak in ("SemanticSearchInput", "call[", "input_value", "input_type", "pydantic", "https://", "[type="):
+        assert leak not in text, f"{leak!r} in {text!r}"
+    assert named in text and rule in text, text
+    dispatcher.dispatch.assert_not_awaited()
