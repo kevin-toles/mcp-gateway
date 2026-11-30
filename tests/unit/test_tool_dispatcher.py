@@ -829,3 +829,26 @@ class TestTryAutoStart:
             result = await dispatcher._try_auto_start("inference-service-cpp", "http://localhost:8085")
         assert result is True
         assert "timeout_secs=60" in str(start.call_args.args[0])
+
+
+# ETDI-1.0.1845 (AC-ETDI-1.0.465 widened to MCP, v0.287): a handler that names no method dispatches with its route's
+# declared method. The MCP cms_get_metrics handler names none, and CMS serves GET /v1/context/metrics, so before
+# DispatchRoute.method every MCP call was POSTed into a 405 (notes live-verify-3129088-2026-11-30).
+async def test_the_mcp_cms_get_metrics_handler_reaches_its_backend_by_get():
+    from src.core.config import Settings
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.tool_dispatcher import ToolDispatcher
+    from src.tools.cms_get_metrics import create_handler
+
+    seen = []
+
+    async def cms(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        if request.method != "GET":
+            return httpx.Response(405, json={"detail": "Method Not Allowed"})
+        return httpx.Response(200, json={"segments": 0})
+
+    dispatcher = ToolDispatcher(Settings())
+    dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(cms))
+    await create_handler(dispatcher, OutputSanitizer())(conversation_id="")
+    assert seen == [("GET", "/v1/context/metrics")], seen
