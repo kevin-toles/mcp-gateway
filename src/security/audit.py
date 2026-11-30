@@ -453,10 +453,13 @@ class AuditMiddleware:
         reported = state.get("audit_status_code") if isinstance(state, dict) else getattr(state, "audit_status_code", None)
         if isinstance(reported, int):
             status_code = reported
+        result = _state_value(state, "audit_result")
         if tool.startswith("mcp:tools/call:") and status_code == 202:
             outcome = "accepted"
-        else:
-            outcome = "success" if status_code < 400 else "error"
+        elif status_code >= 400:
+            outcome = "error"
+        else:   # AC-ETDI-1.0.481: a result that found nothing is its own outcome
+            outcome = "empty" if is_empty_result(result) else "success"
 
         entry = create_audit_entry(
             tenant_id=header_dict.get(b"x-tenant-id", b"anonymous").decode(),
@@ -475,8 +478,7 @@ class AuditMiddleware:
         # AC-ETDI-1.0.481: the full entry. An MCP POST is only "accepted" here; its outcome entry
         # (tool_errors._audit_outcome) is the call's own and decides that call's full entry.
         if outcome != "accepted":
-            result = _state_value(state, "audit_result")
-            reason = full_entry_reason(errored=outcome == "error", empty=is_empty_result(result),
+            reason = full_entry_reason(errored=outcome == "error", empty=outcome == "empty",
                                        traced=trace_requested(header_dict))
             if reason:
                 full_input = _state_value(state, "audit_input")

@@ -150,8 +150,9 @@ def _trace_requested() -> bool:
 
 def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = (None, None),
                    result: Any = None) -> None:
-    """The real outcome of one MCP tool call (AC-ETDI-1.0.451): ``mcp:tools/call:<tool>`` with status success, or error
-    plus its coarse code; arguments hashed like every audit entry. The HTTP POST that carried it is only "accepted".
+    """The real outcome of one MCP tool call (AC-ETDI-1.0.451): ``mcp:tools/call:<tool>`` with status success, empty
+    (AC-ETDI-1.0.481: a result that found nothing), or error plus its coarse code; arguments hashed like every audit
+    entry. The HTTP POST that carried it is only "accepted".
     AC-ETDI-1.0.481 (v0.323): an errored, empty, Admin-traced or sampled call's entry is its full entry."""
     from pathlib import Path
 
@@ -160,14 +161,14 @@ def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = 
     tenant, sub, tier, ip = _caller()
     arguments = arguments if isinstance(arguments, dict) else {}
     body = _result_body(result)
+    outcome = "error" if coarse else "empty" if is_empty_result(body) else "success"
     entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=f"mcp:tools/call:{tool}",
                                input_data=arguments,
-                               status="error" if coarse else "success",
+                               status=outcome,
                                status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
                                error_code=coarse, context=_request_context(),
                                mcp_session_id=ids[0], jsonrpc_id=ids[1])
-    reason = full_entry_reason(errored=bool(coarse), empty=not coarse and is_empty_result(body),
-                               traced=_trace_requested())
+    reason = full_entry_reason(errored=outcome == "error", empty=outcome == "empty", traced=_trace_requested())
     if reason:
         make_full(entry, reason, arguments, body)
     path = Path(_audit_log_path())

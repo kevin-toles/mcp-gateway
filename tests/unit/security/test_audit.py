@@ -482,7 +482,8 @@ class TestAuditOutcomeIsTheRealResult:
     @pytest.mark.parametrize(("args", "backend", "code"), [
         ({"query": "fencing tokens", "top_k": 0}, None, "invalid_request"),
         ({"query": "fencing tokens"}, (422, {"error": "backend returned HTTP 422", "detail": "unknown field"}), "invalid_request"),
-        ({"query": "fencing tokens"}, (200, {"results": []}), None),
+        # a result with something in it: {"results": []} (4cfafb2's body) logs "empty" since AC-ETDI-1.0.481 (v0.323)
+        ({"query": "fencing tokens"}, (200, {"results": [{"id": "ch-1", "score": 0.9}]}), None),
     ], ids=["validation", "backend_422", "success"])
     async def test_an_mcp_tool_call_writes_its_real_outcome(self, args, backend, code) -> None:
         from pathlib import Path
@@ -645,7 +646,9 @@ def test_an_sse_tools_call_accepted_and_outcome_entries_join_on_session_and_mess
     log = tmp_path / "audit.jsonl"
     monkeypatch.setattr(tool_errors, "_audit_log_path", lambda: str(log))
     dispatcher = MagicMock()
-    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": []}, status_code=200))
+    # a result with something in it: {"results": []} (446b686's body) logs "empty" since AC-ETDI-1.0.481 (v0.323)
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": [{"id": "ch-1", "score": 0.9}]},
+                                                           status_code=200))
     mcp = create_mcp_server(ToolRegistry(Path(__file__).parents[3] / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
     app = FastAPI()
     app.mount("/mcp", mcp.http_app(transport="sse"))
