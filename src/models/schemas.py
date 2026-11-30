@@ -1493,7 +1493,7 @@ class USSRingSearchInput(BaseModel):
 
     q: str = Field(..., min_length=1, max_length=2000)
     collection: str = Field(default="")
-    mmr_strategy: str = Field(default="")
+    # mmr_strategy retired (AC-ETDI-1.0.472, v0.296): MMR is always real cosine; USS-RS refuses the param
     # ETDI-1.0 v0.22 BEH-11.08: se (default) | theory | all; "" leaves the service default (se).
     scope: Literal["", "se", "theory", "all"] = Field(default="")
     # ETDI §9 OQ#69 (d): code plus diagrams beside a ring search (Ring 4 retired)

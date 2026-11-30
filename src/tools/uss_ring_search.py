@@ -11,7 +11,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     async def uss_ring_search(
         q: str,
         collection: str = "",
-        mmr_strategy: str = "",
         scope: str = "",
         include_code_chunks: bool = False,
         include_diagrams: bool = False,
@@ -21,7 +20,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         Args:
             q: What to search for.
             collection: Collection to search ("" = the service default).
-            mmr_strategy: MMR mode ("" = the service default).
             scope: se (default) | theory | all.
             include_code_chunks: Also return the code blocks of the hit's own chapter.
             include_diagrams: Also return the diagrams that illustrate the hit's concept.
@@ -29,8 +27,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         payload: dict = {"q": q}
         if collection:
             payload["collection"] = collection
-        if mmr_strategy:
-            payload["mmr_strategy"] = mmr_strategy
         if scope:
             payload["scope"] = scope
         # GET /v1/search/rings query booleans (USS-RS RingSearchParams); omitted = false

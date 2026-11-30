@@ -216,3 +216,27 @@ async def test_the_graph_traverse_description_names_only_seeded_relationship_typ
     texts.append(GraphTraverseInput.model_fields["relationship_types"].description or "")
     named = {m for t in texts for m in re.findall(r"\b[A-Z]{2,}(?:_[A-Z]+)+\b|\b(?:REQUIRES|IMPLEMENTS)\b", t)}
     assert named and not named - seeded, sorted(named - seeded)
+
+
+# ETDI-1.0.1868 (AC-ETDI-1.0.472, v0.296): `mmr_strategy` is retired (user decision OQ#111 (b), 2026-11-30) — USS-RS refuses
+# it with 400 (764bf7e) because MMR is always real cosine — so uss_ring_search neither offers nor forwards it.
+@pytest.mark.asyncio
+async def test_uss_ring_search_offers_and_forwards_no_mmr_strategy():
+    from unittest.mock import AsyncMock
+
+    from fastmcp import Client
+
+    from src.models import schemas
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), AsyncMock(), OutputSanitizer())
+    async with Client(server) as client:
+        [tool] = [t for t in await client.list_tools() if t.name == "uss_ring_search"]
+    assert "mmr_strategy" not in tool.inputSchema.get("properties", {}), tool.inputSchema
+    ring_models = [m for n, m in vars(schemas).items() if "Ring" in n and isinstance(m, type) and hasattr(m, "model_fields")]
+    assert ring_models and all("mmr_strategy" not in m.model_fields for m in ring_models), ring_models
+    captured: dict = {}
+    await _ring_handler(captured)(q="fencing tokens to prevent split brain")
+    assert "mmr_strategy" not in captured["params"], captured
