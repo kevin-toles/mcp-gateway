@@ -69,7 +69,7 @@ if _config_path.exists():
     from src.tool_registry import ToolRegistry
 
     _registry = ToolRegistry(_config_path)
-    _dispatcher = ToolDispatcher(settings)
+    _dispatcher = ToolDispatcher(settings, admin=True)   # the Admin MCP Service: USS-RS internal view
     _sanitizer = OutputSanitizer()
     mcp_server = create_mcp_server(_registry, _dispatcher, _sanitizer)
     app.mount("/mcp", mcp_server.http_app(transport="sse"))

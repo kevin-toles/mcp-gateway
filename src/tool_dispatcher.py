@@ -40,6 +40,9 @@ AUTO_START_COOLDOWN_SECS = 300.0
 
 logger = logging.getLogger(__name__)
 
+# USS-RS's switch for its internal view (BEH-11.11 step 6); see ToolDispatcher.admin.
+_INCLUDE_INTERNAL = "include_internal"
+
 # Lifecycle daemon activity-report endpoint. Every successful dispatch
 # POSTs here so the Rust ServiceRegistry transitions the target service
 # Cold/Warm → Hot. Fire-and-forget — failures are silently ignored.
@@ -584,8 +587,13 @@ class ToolDispatcher:
     # HTTP status codes that are safe to retry
     _RETRYABLE_STATUS_CODES = frozenset({502, 503, 504, 429})
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, admin: bool = False) -> None:
         self._settings = settings
+        # The Admin MCP Service returns the full internal shape (user decision 2026-11-29, B1 (a) v0.275), so its
+        # dispatcher asks USS-RS for the internal view: ``include_internal=true`` as a query parameter on every
+        # USS-RS request (BEH-11.11 step 6). Anything built without admin=True (the Phase 2 Client-side seed) never
+        # sends it and drops a caller's own.
+        self.admin = admin
         self.routes: dict[str, DispatchRoute] = _build_routes(settings)
         # Connection pool: one AsyncClient per unique backend base_url
         self._clients: dict[str, httpx.AsyncClient] = {}
@@ -643,12 +651,23 @@ class ToolDispatcher:
         payload: dict,
         timeout: float | None,
         extra_headers: dict | None = None,
+        query: dict | None = None,
     ) -> httpx.Response:
-        """Send a single HTTP request (GET or POST)."""
+        """Send a single HTTP request (GET or POST). ``query`` is added to the query string either way."""
         headers = extra_headers or None
         if method.upper() == "GET":
-            return await client.get(url, params=payload or None, timeout=timeout, headers=headers)
-        return await client.post(url, json=payload, timeout=timeout, headers=headers)
+            params = {**(payload or {}), **(query or {})}
+            return await client.get(url, params=params or None, timeout=timeout, headers=headers)
+        return await client.post(url, json=payload, params=query or None, timeout=timeout, headers=headers)
+
+    def _internal_view(self, route: DispatchRoute, payload: dict) -> tuple[dict, dict | None]:
+        """The payload without any caller-set ``include_internal``, plus the query that asks USS-RS for its internal
+        view — Admin dispatcher and USS-RS routes only (SAS, COS and audit-service have no such switch)."""
+        if isinstance(payload, dict) and _INCLUDE_INTERNAL in payload:
+            payload = {k: v for k, v in payload.items() if k != _INCLUDE_INTERNAL}
+        if self.admin and route.base_url == self._settings.SEMANTIC_SEARCH_URL:
+            return payload, {_INCLUDE_INTERNAL: "true"}
+        return payload, None
 
     async def _retry_delay(
         self,
@@ -818,6 +837,7 @@ class ToolDispatcher:
 
         path = path_override or route.path
         url = f"{route.base_url}{path}"
+        payload, query = self._internal_view(route, payload)
         client = self._get_client(route.base_url)
         cb = self._cb_registry.get(str(service_name))
 
@@ -859,6 +879,7 @@ class ToolDispatcher:
                     attempt,
                     attempts,
                     extra_headers=extra_headers,
+                    query=query,
                 )
                 if result is not None:
                     # P1-06: Increment tool calls counter on successful dispatch
@@ -889,6 +910,7 @@ class ToolDispatcher:
                     client, cb, method, url, payload, route,
                     tool_name, service_name, 0, 1,
                     extra_headers=extra_headers,
+                    query=query,
                 )
             except (BackendUnavailableError, ToolTimeoutError):
                 TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status="error").inc()
@@ -917,12 +939,13 @@ class ToolDispatcher:
         attempt: int,
         attempts: int,
         extra_headers: dict | None = None,
+        query: dict | None = None,
     ) -> DispatchResult | None:
         """Execute a single dispatch attempt; return result or None to retry."""
         start = time.monotonic()
         try:
             response = await self._send_request(
-                client, method, url, payload, route.timeout, extra_headers=extra_headers
+                client, method, url, payload, route.timeout, extra_headers=extra_headers, query=query
             )
             elapsed_ms = (time.monotonic() - start) * 1000
 
