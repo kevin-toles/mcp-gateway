@@ -1,0 +1,322 @@
+# Supported languages: the single source for every language list on the platform.
+#
+# Decision: OQ#110 (b) Q1 (ETDI v0.350, AC-.488, tasks .2042-.2045). All language lists are generated from this file,
+# and a check fails when any of them differs.
+#
+# Edit this file only, then regenerate and commit each repo's generated file and pinned copy:
+#   python scripts/contracts/supported_languages.py generate --poc-root ~/POC
+#   python scripts/contracts/supported_languages.py check    --poc-root ~/POC
+# Each repo's own test compares its generated file's embedded sha256 with its pinned copy of this file, and checks
+# that the generated list equals what its code enforces. No grammar is added by editing this file: a capability
+# column records what a service does today, and changing it means changing that service.
+
+schema_version = 1
+
+[tiers]
+supported_e2e = "Supported end to end: the platform labels, extracts and serves blocks in this language."
+recognised = "Recognised: the platform names the language but does not support it end to end."
+# A language that is not listed here is unsupported.
+
+[label_states]
+# These are label values, not tiers. They never appear as languages in this file.
+unsupported = "The block is in a named language that is not supported end to end (not in this file, or tier recognised)."
+unknown = "No language could be determined for the block."
+ambiguous = "The evidence names more than one language and none can be chosen."
+
+# Capability columns: what each service does today (true/false; audit_tree_sitter also takes "pending").
+#   sas_grammar          struct-analyzer-service tree-sitter grammar (internal/language/grammars/grammars.go)
+#   audit_tree_sitter    audit-service tree-sitter grammar (src/rules/tree_sitter_adapter.py, ALL_20_LANGUAGES)
+#                        "pending": the user has not decided this language's audit-service status
+#   audit_scan           audit-service /v1/audit/scan tier: "ast", "regex" or "none" (src/api/routes/scan.py)
+#   audit_ast_compliance audit-service AST pattern-compliance auditors (src/auditors/base.py)
+#   cos_heuristic        COS LanguageDetector keyword heuristics (LANGUAGE_KEYWORDS, src/extractors/language_detector.py)
+#   cos_tree_sitter      COS LanguageDetector tree-sitter set (used only when tree-sitter is installed)
+# aliases: other names services accept for the language.
+
+[[language]]
+name = "c"
+display = "C"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "cpp"
+display = "C++"
+tier = "supported_e2e"
+aliases = ["c++"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "csharp"
+display = "C#"
+tier = "supported_e2e"
+aliases = ["cs"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "elixir"
+display = "Elixir"
+tier = "supported_e2e"
+aliases = ["ex"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "go"
+display = "Go"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = true
+
+[[language]]
+name = "groovy"
+display = "Groovy"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "haskell"
+display = "Haskell"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "java"
+display = "Java"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = true
+
+[[language]]
+name = "javascript"
+display = "JavaScript"
+tier = "supported_e2e"
+aliases = ["js"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = true
+
+[[language]]
+name = "kotlin"
+display = "Kotlin"
+tier = "supported_e2e"
+aliases = ["kt"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "lua"
+display = "Lua"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "objc"
+display = "Objective-C"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "ocaml"
+display = "OCaml"
+tier = "supported_e2e"
+aliases = ["ml"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "php"
+display = "PHP"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "python"
+display = "Python"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = true
+cos_heuristic = true
+cos_tree_sitter = true
+
+[[language]]
+name = "r"
+display = "R"
+tier = "recognised"
+aliases = []
+sas_grammar = false
+audit_tree_sitter = false
+audit_scan = "none"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "ruby"
+display = "Ruby"
+tier = "supported_e2e"
+aliases = ["rb"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "rust"
+display = "Rust"
+tier = "supported_e2e"
+aliases = ["rs"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "scala"
+display = "Scala"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "shell"
+display = "Shell"
+tier = "supported_e2e"
+aliases = ["bash"]
+sas_grammar = false
+audit_tree_sitter = false
+audit_scan = "regex"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "sql"
+display = "SQL"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = false
+audit_tree_sitter = false
+audit_scan = "none"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "swift"
+display = "Swift"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = "pending"
+audit_scan = "regex"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
+
+[[language]]
+name = "typescript"
+display = "TypeScript"
+tier = "supported_e2e"
+aliases = ["ts"]
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = true
+cos_tree_sitter = false
+
+[[language]]
+name = "zig"
+display = "Zig"
+tier = "supported_e2e"
+aliases = []
+sas_grammar = true
+audit_tree_sitter = true
+audit_scan = "ast"
+audit_ast_compliance = false
+cos_heuristic = false
+cos_tree_sitter = false
