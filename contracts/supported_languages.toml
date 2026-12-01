@@ -15,6 +15,7 @@ schema_version = 1
 [tiers]
 supported_e2e = "Supported end to end: the platform labels, extracts and serves blocks in this language."
 recognised = "Recognised: the platform names the language but does not support it end to end."
+pending = "Pending: the user has not decided this language's tier. Its capability columns still record what each service does today."
 # A language that is not listed here is unsupported.
 
 [label_states]
@@ -288,7 +289,7 @@ cos_tree_sitter = false
 [[language]]
 name = "swift"
 display = "Swift"
-tier = "supported_e2e"
+tier = "pending"
 aliases = []
 sas_grammar = true
 audit_tree_sitter = "pending"

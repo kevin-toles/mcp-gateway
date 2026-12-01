@@ -4,7 +4,7 @@ Regenerate: python scripts/contracts/supported_languages.py generate --poc-root 
 (in ai-platform-data). Pinned copy of the source: contracts/supported_languages.toml.
 """
 
-SOURCE_SHA256 = "985239fe923ae8bc5bba0ef5a255710adbf6ac50b7b328b82aa2d75b43493fec"
+SOURCE_SHA256 = "8be26b155bc3f13bf8b06ca12baed3ab9f227c3e72ea4fc2d76543b4d644964b"
 
 #: Supported end to end (tier supported_e2e).
 SUPPORTED_E2E: tuple[str, ...] = (
@@ -28,13 +28,15 @@ SUPPORTED_E2E: tuple[str, ...] = (
     "scala",
     "shell",
     "sql",
-    "swift",
     "typescript",
     "zig",
 )
 
 #: Named but not supported end to end (tier recognised).
 RECOGNISED: tuple[str, ...] = ("r",)
+
+#: Tier awaits the user's decision; capability lists below still apply.
+PENDING: tuple[str, ...] = ("swift",)
 
 #: struct-analyzer-service has a tree-sitter grammar.
 SAS_GRAMMAR: tuple[str, ...] = (
