@@ -18,6 +18,14 @@ from src.security.cypher_validator import CypherValidationError, validate_cypher
 from src.security.input_validators import sanitize_string
 
 
+def _refuse_expansion(value: bool) -> bool:
+    """Taxonomy query expansion is retired (ETDI OQ#81, AC-ETDI-1.0.496): a request for it is refused with a clear
+    error, never silently ignored. USS-RS rejects the field, so the gateway never forwards it."""
+    if value:
+        raise ValueError("expand_taxonomy is retired: taxonomy query expansion is no longer available")
+    return value
+
+
 class HealthResponse(BaseModel):
     """Response model for GET /health."""
 
@@ -114,11 +122,13 @@ class HybridSearchInput(BaseModel):
         le=1.0,
         description="MMR lambda: 0.0=maximum diversity, 1.0=maximum relevance (only used when mmr_rerank=True)",
     )
-    # ── Taxonomy query expansion (TXS6) ───────────────────────────────────
+    # ── Taxonomy query expansion: retired (ETDI OQ#81, AC-ETDI-1.0.496) ────
     expand_taxonomy: bool = Field(
         default=False,
-        description="Expand query using Neo4j SIMILAR_TO relationships between TaxonomyConcept nodes",
+        description="Retired: taxonomy query expansion is no longer available; true is refused",
     )
+
+    _retired_expansion = field_validator("expand_taxonomy")(lambda cls, v: _refuse_expansion(v))
     # ── Custom traversal / domain focus ───────────────────────────────────
     focus_areas: list[str] | None = Field(
         default=None,
@@ -1052,7 +1062,7 @@ class AuditQualityScanInput(BaseModel):
 
 
 class KnowledgeSearchInput(BaseModel):
-    """Input for knowledge_search — batteries-included KB search with taxonomy expansion.
+    """Input for knowledge_search — batteries-included KB search.
 
     **Parameter compatibility:** Accepts BOTH `limit` and `top_k` interchangeably
     to prevent LLM validation errors. Canonical form is `limit`.
@@ -1062,9 +1072,11 @@ class KnowledgeSearchInput(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=50, description=_DESC_MAX_RESULTS)
     top_k: int | None = Field(default=None, ge=1, le=50, description=_DESC_MAX_ALIAS_LIMIT)
     expand_taxonomy: bool = Field(
-        default=True,
-        description="Expand query via Neo4j SIMILAR_TO edges (default ON for broad KB retrieval)",
+        default=False,
+        description="Retired: taxonomy query expansion is no longer available; true is refused",
     )
+
+    _retired_expansion = field_validator("expand_taxonomy")(lambda cls, v: _refuse_expansion(v))
     mmr_rerank: bool = Field(
         default=False,
         description="Apply MMR diversity reranking across the fan-out results",

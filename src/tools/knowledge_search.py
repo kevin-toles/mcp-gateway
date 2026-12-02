@@ -2,7 +2,7 @@
 
 Batteries-included search across the full knowledge base (all 6 primary
 collections: chapters, code_chunks, textbook_code, pattern_instances,
-code_good_patterns, repo_concepts) with taxonomy query expansion ON by default.
+code_good_patterns, repo_concepts). Taxonomy query expansion is retired (OQ#81).
 
 Use this tool when you want broad knowledge retrieval from the textbook
 library. Prefer `knowledge_refine` when you know the target collection.
@@ -23,23 +23,20 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     async def knowledge_search(
         query: str,
         limit: int = 10,
-        expand_taxonomy: bool = True,
+        expand_taxonomy: bool = False,
         mmr_rerank: bool = False,
         mmr_lambda: float = 0.5,
         bloom_tier_filter: list[int] | None = None,
     ) -> dict:
-        """Search all KB collections (textbooks, code, patterns) with taxonomy expansion.
+        """Search all KB collections (textbooks, code, patterns).
 
         Fans out across book chapters, code examples, design patterns and repository
-        concepts in a single call. Taxonomy expansion
-        is ON by default — the router selects the domain taxonomy that best matches
-        the query (AI/ML, DevSecOps, C++, Code Defects, Integration, FP, or uber).
+        concepts in a single call.
 
         Args:
             query: Natural language question or concept to retrieve knowledge for.
             limit: Maximum results to return (1-50, default 10).
-            expand_taxonomy: Expand the query through related concepts for related
-                concepts. Default True (disable only for exact-match queries).
+            expand_taxonomy: Retired (taxonomy query expansion is no longer available); True is refused.
             mmr_rerank: Apply Maximal Marginal Relevance reranking for diversity.
                 Useful when results from multiple collections are too similar.
             mmr_lambda: MMR tuning — 0.0=maximum diversity, 1.0=maximum relevance.
@@ -61,7 +58,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": validated.limit,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": validated.expand_taxonomy,
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
         }

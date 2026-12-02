@@ -32,7 +32,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # MMR reranking (score/MMR traversal)
         mmr_rerank: bool = False,
         mmr_lambda: float = 0.5,
-        # Taxonomy query expansion
+        # Taxonomy query expansion is retired (OQ#81): True is refused as a validation error, never ignored
         expand_taxonomy: bool = False,
         # Custom traversal / domain focus
         focus_areas: list[str] | None = None,
@@ -45,7 +45,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         - MMR traversal: mmr_rerank=True — diversity-aware reranking via MMR
         - Score traversal: mmr_rerank=False, semantic_weight controls score mix
         - Custom traversal: focus_areas + focus_keywords + include_graph for domain-specific scoring
-        - Taxonomy-expanded: expand_taxonomy=True — expands the query through related concepts
+        - Taxonomy expansion is retired (expand_taxonomy=True is refused)
 
         Args:
             source: Knowledge collection to search. One of:
@@ -84,8 +84,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             # MMR reranking
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
-            # Taxonomy expansion
-            "expand_taxonomy": validated.expand_taxonomy,
         }
         # Conditionally include tier filters (omit when None for backward compat)
         if validated.bloom_tier_filter is not None:

@@ -67,7 +67,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": validated.limit,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
         }
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)

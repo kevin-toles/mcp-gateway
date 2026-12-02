@@ -65,7 +65,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": validated.limit,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
             "mmr_rerank": validated.mmr_rerank,
         }
         if validated.bloom_tier_filter is not None:

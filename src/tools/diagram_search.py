@@ -77,7 +77,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": fetch_limit,
             "include_graph": False,  # diagram search ranks by vector only (Diagram nodes exist, V017)
             "tier_boost": False,  # no bloom/quality tier metadata on diagrams
-            "expand_taxonomy": False,  # the profile vector carries the query's meaning
         }
 
         result = await dispatcher.dispatch(TOOL_NAME, payload)

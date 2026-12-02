@@ -21,7 +21,7 @@ tools:
     tags: [search, rag, internal]
 
   - name: hybrid_search
-    description: "[INTERNAL] Raw hybrid semantic+keyword search. All facade tools (knowledge_search, knowledge_refine, pattern_search, diagram_search) already dispatch to this endpoint internally. Calling it directly bypasses taxonomy expansion and collection routing."
+    description: "[INTERNAL] Raw hybrid semantic+keyword search. All facade tools (knowledge_search, knowledge_refine, pattern_search, diagram_search) already dispatch to this endpoint internally. Calling it directly bypasses collection routing."
     when_to_use: "INTERNAL ONLY. Do not call from skills or LLM workflows. Use knowledge_search or knowledge_refine instead."
     tier: bronze
     tags: [search, rag, internal]
@@ -41,7 +41,7 @@ tools:
 
   # ── KB Search Facade — Direct Tools ─────────────────────────────────────────
   - name: knowledge_search
-    description: "Broad KB search across all knowledge (book chapters and passages, code examples, design patterns and anti-patterns, repository concepts) with taxonomy expansion ON by default. Hybrid semantic+keyword fusion."
+    description: "Broad KB search across all knowledge (book chapters and passages, code examples, design patterns and anti-patterns, repository concepts). Hybrid semantic+keyword fusion. Taxonomy query expansion is retired."
     when_to_use: "Use for broad knowledge retrieval when you don't know where the answer is. First-pass research. Prefer ask facade for single natural-language questions. Part of W-1, W-2, W-9."
     tier: bronze
     tags: [search, rag, knowledge]

@@ -102,8 +102,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
     ) -> dict:
         """Answer a general software-engineering question from the knowledge base.
 
-        Uses hybrid search (semantic + keyword fusion) with taxonomy expansion
-        enabled by default. Optionally filter results by Bloom cognitive tier.
+        Uses hybrid search (semantic + keyword fusion). Optionally filter results by Bloom cognitive tier.
 
         Args:
             query: The software-engineering question or concept to search for.
@@ -116,7 +115,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
         validated = HybridSearchInput(
             query=query,
             top_k=max_results,
-            expand_taxonomy=True,
             mmr_rerank=False,
             bloom_tier_boost=True,
             include_graph=True,
@@ -127,7 +125,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "query": validated.query,
             "collection": validated.collection,
             "limit": validated.top_k,
-            "expand_taxonomy": validated.expand_taxonomy,
             "mmr_rerank": validated.mmr_rerank,
             "tier_boost": validated.bloom_tier_boost,
             "include_graph": validated.include_graph,

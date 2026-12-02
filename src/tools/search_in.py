@@ -62,7 +62,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "mmr_rerank": True,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
         }
 
         result = await dispatcher.dispatch("knowledge_refine", payload)
