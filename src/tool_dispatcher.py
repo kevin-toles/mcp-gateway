@@ -18,7 +18,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -84,6 +84,9 @@ class DispatchRoute:
     timeout: float | None = SLA_TIMEOUT
     # AC-ETDI-1.0.465: the backend route's own HTTP method; dispatch uses it when the caller names none
     method: str = "POST"
+    # Payload keys the backend reads from the query string, not the body: {payload key: query parameter}. USS-RS
+    # POST /v1/embed reads only ``?q=`` (routes/embed.rs), so uss_embed's ``text`` goes out as ``q``.
+    query_from_payload: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -462,6 +465,7 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "uss_embed": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/embed",
+            query_from_payload={"text": "q"},
         ),
         "uss_hydrate": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
@@ -660,6 +664,17 @@ class ToolDispatcher:
             return await client.get(url, params=params or None, timeout=timeout, headers=headers)
         return await client.post(url, json=payload, params=query or None, timeout=timeout, headers=headers)
 
+    @staticmethod
+    def _query_from_payload(route: DispatchRoute, payload: dict, query: dict | None) -> tuple[dict, dict | None]:
+        """Move the route's query-string keys out of the payload (renamed), keeping any query already built."""
+        if not route.query_from_payload or not isinstance(payload, dict):
+            return payload, query
+        moved = {name: payload[key] for key, name in route.query_from_payload.items() if key in payload}
+        if not moved:
+            return payload, query
+        rest = {k: v for k, v in payload.items() if k not in route.query_from_payload}
+        return rest, {**(query or {}), **moved}
+
     def _internal_view(self, route: DispatchRoute, payload: dict) -> tuple[dict, dict | None]:
         """The payload without any caller-set ``include_internal``, plus the query that asks USS-RS for its internal
         view — Admin dispatcher and USS-RS routes only (SAS, COS and audit-service have no such switch)."""
@@ -838,6 +853,7 @@ class ToolDispatcher:
         path = path_override or route.path
         url = f"{route.base_url}{path}"
         payload, query = self._internal_view(route, payload)
+        payload, query = self._query_from_payload(route, payload, query)
         client = self._get_client(route.base_url)
         cb = self._cb_registry.get(str(service_name))
 
