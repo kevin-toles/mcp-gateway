@@ -108,7 +108,7 @@ async def test_an_empty_unfiltered_search_is_an_honest_empty_with_applied_true()
 
 @pytest.mark.asyncio
 async def test_no_difficulty_makes_exactly_one_call_and_adds_no_marker():
-    body = {"results": [], "total": 0}
+    body = {"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results"}  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
     ask, dispatcher = _ask(_result(body))
 
     out = await ask(query=QUERY)
@@ -120,7 +120,7 @@ async def test_no_difficulty_makes_exactly_one_call_and_adds_no_marker():
 
 @pytest.mark.asyncio
 async def test_a_non_empty_filtered_answer_makes_exactly_one_call_and_adds_no_marker():
-    body = {"results": [_hit(1, tier=2)], "total": 1}
+    body = {"results": [_hit(1, tier=2)], "total": 1, "execution_status": "complete", "retrieval_outcome": "results"}  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
     ask, dispatcher = _ask(_result(body))
 
     out = await ask(query=QUERY, difficulty="beginner")

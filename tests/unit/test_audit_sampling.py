@@ -261,9 +261,10 @@ def _rest_route_entry(tmp_path, tool, body, status_code=200, payload=None, heade
 
 
 def test_the_rest_routes_handler_tool_hands_its_arguments_and_result_to_the_full_entry(tmp_path, audit_settings):
-    entry = _rest_route_entry(tmp_path, "hybrid_search", {"results": []}, payload={"query": "REST vs gRPC"})
+    empty = {"results": [], "execution_status": "complete", "retrieval_outcome": "no_results"}  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
+    entry = _rest_route_entry(tmp_path, "hybrid_search", empty, payload={"query": "REST vs gRPC"})
     assert entry["full"] is True and entry["full_reason"] == "empty"
-    assert entry["input"]["query"] == "REST vs gRPC" and entry["result"] == {"results": []}
+    assert entry["input"]["query"] == "REST vs gRPC" and entry["result"] == empty
 
 
 def test_the_rest_routes_dispatched_tool_hands_its_result_to_the_full_entry(tmp_path, audit_settings):

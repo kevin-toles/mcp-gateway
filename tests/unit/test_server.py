@@ -332,18 +332,20 @@ class TestToolsCallResponse:
         """The Admin MCP Service returns the backend's body in its full internal shape, score included (ETDI v0.275,
         B1 (a); before that, v0.248-v0.274, the external contract's projection)."""
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(
-            body={"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}]},
+            body={"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}],
+                  "execution_status": "complete", "retrieval_outcome": "results"},  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
         )
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
         content_text = result.content[0].text
         body = json.loads(content_text)
-        assert body == {"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}]}
+        assert body == {"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}],
+                        "execution_status": "complete", "retrieval_outcome": "results"}
 
     async def test_output_passes_through_sanitizer(self, mcp_server, mock_dispatcher):
         """Phase 1: the sanitizer is passthrough, and the Admin service returns its output as it is (ETDI v0.275,
         B1 (a))."""
-        original = {"data": "sensitive", "nested": {"key": "value"}}
+        original = {"data": "sensitive", "nested": {"key": "value"}, "execution_status": "complete", "retrieval_outcome": "results"}  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(body=original)
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})

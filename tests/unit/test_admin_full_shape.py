@@ -120,8 +120,13 @@ def test_the_external_contract_is_importable_but_no_gateway_module_uses_it():
 # ETDI-1.0.1849 (AC-ETDI-1.0.467, v0.287): a ring search that ran and found nothing answers 200 with `ring_0: null`
 # plus `rings: {}` (BEH-11.04 step 1: never a placeholder hit), and the Admin gateway passes that through unchanged —
 # not an error, and not a filler hit. Also an absent ring_0 (a reader that drops nulls).
+# AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words.
+_NO_RESULTS = {"execution_status": "complete", "retrieval_outcome": "no_results"}
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("empty", [{"ring_0": None, "rings": {}}, {"rings": {}}], ids=["ring_0_null", "ring_0_absent"])
+@pytest.mark.parametrize("empty", [{"ring_0": None, "rings": {}, **_NO_RESULTS}, {"rings": {}, **_NO_RESULTS}],
+                         ids=["ring_0_null", "ring_0_absent"])
 async def test_the_admin_gateway_passes_an_empty_ring_result_through_unchanged(empty):
     from fastmcp import Client
 

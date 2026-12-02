@@ -65,7 +65,7 @@ _SECONDARY_TAG_KEPT: tuple[str, ...] = ("domain", "subdomain", "kf")
 # Every key an external response may carry (the leak tests assert nothing outside it).
 ALLOWED_KEYS: frozenset[str] = frozenset(
     {"results", "suggested_searches", "suggested_searches_heading", "id", "type", "depth", "concept", "error",
-     "secondary_tags"} | {k for k, _ in _KEPT} | set(_SECONDARY_TAG_KEPT)
+     "secondary_tags", "execution_status", "retrieval_outcome"} | {k for k, _ in _KEPT} | set(_SECONDARY_TAG_KEPT)
 )
 
 
@@ -105,6 +105,15 @@ def refuse_raw_point_ids(ids: list[str], tool: str) -> None:
 
 
 def project(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
+    """The external shape plus the two visible status words (OQ#94, AC-ETDI-1.0.495) when the backend sent them;
+    the internal ``status_contract`` marker never crosses."""
+    out = _project(body, collection, status_code, tool)
+    if isinstance(body, dict) and isinstance(out, dict) and "error" not in out:
+        out.update({k: body[k] for k in ("execution_status", "retrieval_outcome") if k in body})
+    return out
+
+
+def _project(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
     """The external shape of a USS-RS response body (step 8). `collection` is the request's, a content-type hint;
     an error status (or an error body with no results) becomes a coarse error, its text audit-logged."""
     is_error_body = isinstance(body, dict) and "error" in body and not any(

@@ -10,12 +10,20 @@ _DESC_MAX_ALIAS = "Max results (alias for top_k)"
 _DESC_MAX_ALIAS_LIMIT = "Max results (alias for limit)"
 _ERR_TOPK_LIMIT = "Cannot specify both top_k and limit with different values"
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.security.cypher_validator import CypherValidationError, validate_cypher
 from src.security.input_validators import sanitize_string
+
+
+class SearchStatus(BaseModel):
+    """The two required top-level words of every search response (ETDI OQ#94, AC-ETDI-1.0.495, v0.366). They are the
+    only visible status: which collection failed stays internal (CANON)."""
+
+    execution_status: Literal["complete", "partial"]
+    retrieval_outcome: Literal["results", "no_results"]
 
 
 def _refuse_expansion(value: bool) -> bool:
