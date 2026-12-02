@@ -57,7 +57,8 @@ class TestAskDefaultDispatch:
         assert captured.get("limit") == 5
 
     @pytest.mark.asyncio
-    async def test_ask_dispatches_expand_taxonomy_true(self, dispatcher: ToolDispatcher) -> None:
+    async def test_ask_never_sends_expand_taxonomy(self, dispatcher: ToolDispatcher) -> None:
+        # Was test_ask_dispatches_expand_taxonomy_true; ETDI-1.0.2114 (AC-ETDI-1.0.496, OQ#81 v0.366): expansion is retired.
         from src.tools.ask import create_handler
 
         captured: dict = {}
@@ -72,7 +73,7 @@ class TestAskDefaultDispatch:
         handler = create_handler(dispatcher)
         await handler(query="binary search", max_results=5)
 
-        assert captured.get("expand_taxonomy") is True
+        assert "expand_taxonomy" not in captured
 
     @pytest.mark.asyncio
     async def test_ask_dispatches_mmr_rerank_false(self, dispatcher: ToolDispatcher) -> None:
