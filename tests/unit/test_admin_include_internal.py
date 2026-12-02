@@ -72,8 +72,7 @@ def _body(request: httpx.Request) -> dict:
 def test_every_uss_route_is_covered():
     """Guard: the parametrised set below is the USS-RS part of the live route table, ring and search routes included."""
     tools = _uss_tools(_settings())
-    assert {"uss_ring_search", "hybrid_search", "semantic_search", "foundation_search", "uss_scientific_search",
-            "graph_traverse", "uss_hydrate"} <= set(tools)
+    assert {"uss_ring_search", "hybrid_search", "semantic_search", "graph_traverse", "uss_hydrate"} <= set(tools)
 
 
 @pytest.mark.asyncio

@@ -149,12 +149,9 @@ _TOOL_SERVICE_NAMES: dict[str, str] = {
     # Additional audit-service tools (AEI phase 7 + VRE)
     "audit_quality_scan": make_service_key("audit-service"),
     "audit_codebase_scan": make_service_key("audit-service"),
-    # WBS-F7: Foundation search (scientific / theoretical layer) — routes to Rust
-    "foundation_search": make_service_key("semantic-search"),
     "find_code_pattern": make_service_key("semantic-search"),
     # unified-search-rs native tools
     "uss_ring_search": make_service_key("semantic-search"),
-    "uss_scientific_search": make_service_key("semantic-search"),
     "uss_embed": make_service_key("semantic-search"),
     "uss_hydrate": make_service_key("semantic-search"),
     "uss_fitness_evaluate": make_service_key("semantic-search"),
@@ -353,12 +350,6 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             path="/v1/audit/scan",
             timeout=600.0,
         ),
-        # WBS-F7: Foundation search — Rust /v1/search/foundation degrades gracefully
-        # when foundation_bridge / foundation_<domain> collections are not yet seeded.
-        "foundation_search": DispatchRoute(
-            base_url=settings.SEMANTIC_SEARCH_URL,
-            path="/v1/search/foundation",
-        ),
         # Item 36: inference-service-cpp (HWC F2, P0)
         "inference": DispatchRoute(
             base_url=settings.INFERENCE_SERVICE_URL,
@@ -457,10 +448,6 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/search/rings",
             method="GET",
-        ),
-        "uss_scientific_search": DispatchRoute(
-            base_url=settings.UNIFIED_SEARCH_RS_URL,
-            path="/v1/search/scientific",
         ),
         "uss_embed": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,

@@ -232,6 +232,9 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         # search_in have no dispatcher route of their own. The opt-in diagnostics preflight runs for it too (v0.269); a
         # failure is a coarse 503 "unavailable", the preflight's text (it names the service) to the audit log only.
         # The preflight wakes a cold backend through HWC first (_preflight_after_wake).
+        if tool_name in tool_errors.RETIRED_TOOLS:   # AC-ETDI-1.0.501: 410 Gone, naming the replacement
+            tool_errors._audit_error(tool_name, 410, "not_found", {"retired": tool_name})
+            return JSONResponse(status_code=410, content={"error": tool_errors.retired_text(tool_name)})
         if tool_name in tool_errors.HANDLER_TOOLS:
             if diagnostics:
                 try:

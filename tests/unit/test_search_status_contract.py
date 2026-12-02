@@ -1,9 +1,9 @@
 """ETDI-1.0.2112 RED (AC-ETDI-1.0.495, OQ#94, design v0.366): every search response carries two required top-level
 words, ``execution_status`` ("complete" | "partial") and ``retrieval_outcome`` ("results" | "no_results").
 
-Scope: the 12 search tools (graph_traverse and uss_hydrate are not searches; foundation_search and
-uss_scientific_search stay in pending OQ#124). Which collection failed stays internal (CANON): only the two words
-are visible.
+Scope: the 10 search tools (graph_traverse and uss_hydrate are not searches; foundation_search and
+uss_scientific_search are retired, AC-ETDI-1.0.501, v0.370). Which collection failed stays internal (CANON): only the
+two words are visible.
 
 Gateway rules (orchestrator go, 2026-12-02):
 - both words present and valid → passed through unchanged;
@@ -35,8 +35,6 @@ SEARCH_CALLS = [
     ("find_code_pattern", {"query": "retry with backoff"}),
     ("pattern_search", {"query": "circuit breaker"}),
     ("diagram_search", {"query": "event sourcing"}),
-    ("foundation_search", {"query": "fencing tokens"}),
-    ("uss_scientific_search", {"query": "fencing tokens"}),
     ("uss_ring_search", {"q": "fencing tokens"}),
 ]
 NOT_SEARCH_CALLS = [

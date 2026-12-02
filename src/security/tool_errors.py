@@ -201,6 +201,9 @@ def validation_error_middleware():
         async def on_call_tool(self, context, call_next):
             name = getattr(context.message, "name", "") or "unknown"
             arguments = getattr(context.message, "arguments", None) or {}
+            if name in RETIRED_TOOLS:   # AC-ETDI-1.0.501: never a bare "unknown tool"
+                _audit_outcome(name, arguments, "not_found", _mcp_message_ids(context))
+                raise ToolError(retired_text(name))
             token = begin_call()
             try:
                 return await self._call(context, call_next, name, arguments)
@@ -261,12 +264,23 @@ def coarse_errors(tool: str):
     return wrap
 
 
-# The 15 USS-backed result tools, each served through its own handler on every front door: MCP and the REST tools
+# The 13 USS-backed result tools, each served through its own handler on every front door: MCP and the REST tools
 # route (AC-ETDI-1.0.443/.452). Named EXTERNAL_TOOLS before B1 (a); the dormant external contract re-exports that name.
 HANDLER_TOOLS: frozenset[str] = frozenset(
     "ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern pattern_search "
-    "diagram_search foundation_search uss_scientific_search uss_ring_search graph_traverse uss_graph_traverse "
-    "uss_hydrate".split())
+    "diagram_search uss_ring_search graph_traverse uss_graph_traverse uss_hydrate".split())
+
+# Retired tools (AC-ETDI-1.0.501, OQ#124 closed, v0.370): unregistered — their USS-RS routes were retired in v0.22 —
+# and a call to one, over MCP or the REST tools route, answers a clear "retired" error naming its replacement.
+RETIRED_TOOLS: dict[str, str] = {
+    "foundation_search": 'uss_ring_search(scope="theory")',
+    "uss_scientific_search": 'uss_ring_search(scope="theory")',
+}
+
+
+def retired_text(tool: str) -> str:
+    """What an agent reads when it calls a retired tool."""
+    return f"{tool} is retired: use {RETIRED_TOOLS[tool]} instead"
 
 # The HTTP status a coarse error answers with on the REST route.
 COARSE_HTTP_STATUS: dict[str, int] = {"invalid_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
@@ -289,11 +303,12 @@ def checked(body: Any, collection: str = "", status_code: int = 200, tool: str =
     return body
 
 
-# The 12 search tools whose responses carry the two status words (OQ#94, AC-ETDI-1.0.495, v0.366). graph_traverse,
-# uss_graph_traverse and uss_hydrate are not searches; foundation_search and uss_scientific_search stay until OQ#124.
+# The 10 search tools whose responses carry the two status words (OQ#94, AC-ETDI-1.0.495, v0.366). graph_traverse,
+# uss_graph_traverse and uss_hydrate are not searches; foundation_search and uss_scientific_search are retired
+# (AC-ETDI-1.0.501, v0.370).
 SEARCH_TOOLS: frozenset[str] = frozenset(
     "ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern pattern_search "
-    "diagram_search foundation_search uss_scientific_search uss_ring_search".split())
+    "diagram_search uss_ring_search".split())
 STATUS_FIELDS: tuple[str, str] = ("execution_status", "retrieval_outcome")
 STATUS_CONTRACT_MARKER = "status_contract"
 

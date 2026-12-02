@@ -136,8 +136,6 @@ _EXTERNAL_TOOLS = [
     ("find_code_pattern", {"query": FIXTURE["query"]}, "hybrid"),
     ("pattern_search", {"query": FIXTURE["query"]}, "hybrid"),
     ("diagram_search", {"query": FIXTURE["query"]}, "hybrid"),
-    ("foundation_search", {"query": FIXTURE["query"]}, "hybrid"),
-    ("uss_scientific_search", {"query": FIXTURE["query"]}, "hybrid"),
     # the fixture's chunk_id is a raw point id, which the external path now refuses (A3 (ii),
     # test_external_hydrate_refuses_point_ids.py); a non-point id still reaches the (mocked) backend, so the projection runs
     ("uss_hydrate", {"ids": ["not-a-point-id"]}, "hydrate"),

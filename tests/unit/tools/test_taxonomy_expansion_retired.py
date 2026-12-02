@@ -31,7 +31,6 @@ CALLS = [
     ("search_in", {"query": "fencing tokens"}),
     ("diagram_search", {"query": "event sourcing"}),
     ("semantic_search", {"query": "fencing tokens"}),
-    ("foundation_search", {"query": "fencing tokens"}),
 ]
 
 

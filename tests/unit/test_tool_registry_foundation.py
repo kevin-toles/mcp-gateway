@@ -17,6 +17,10 @@ from src.core.config import Settings
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import ToolRegistry
 
+# foundation_search is retired and unregistered (AC-ETDI-1.0.501, OQ#124 closed, v0.370; ETDI-1.0.2175): these WBS-F7
+# registration tests no longer describe the gateway. The file is kept for the user's delete decision.
+pytestmark = pytest.mark.skip(reason="foundation_search retired (AC-ETDI-1.0.501, v0.370)")
+
 # ---------------------------------------------------------------------------
 # YAML stanza used by F7.1 / F7.3 registry fixtures
 # ---------------------------------------------------------------------------

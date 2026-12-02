@@ -64,11 +64,8 @@ tools:
     tier: bronze
     tags: [search, rag, diagrams, architecture, clip]
 
-  - name: foundation_search
-    description: "Search the scientific foundation layer for mathematical, statistical, or theoretical underpinnings of software concepts. See also uss_scientific_search."
-    when_to_use: "Use when a question requires first-principles reasoning, formal proofs, convergence analysis, or theoretical grounding beyond what the software KB provides. Part of W-6."
-    tier: bronze
-    tags: [search, foundation, scientific]
+  # foundation_search and uss_scientific_search are retired (AC-ETDI-1.0.501, OQ#124, v0.370): a call answers
+  # 'retired' naming uss_ring_search(scope="theory") — src/security/tool_errors.py RETIRED_TOOLS.
 
   # ── KB Search — Facade Entry Points ─────────────────────────────────────────
   - name: ask
@@ -439,12 +436,6 @@ tools:
     when_to_use: "Use when knowledge_search returns insufficient depth or diversity. Preferred high-recall KB retrieval path. Part of W-1, W-6. An SE search also includes underlying theory items: the mathematics, statistics, control, queueing or other theory the hit is built on. Pass scope='theory' for a question that is itself about mathematics, statistics, physics, control, economics or other theory; scope='all' searches both and leads with the better match."
     tier: gold
     tags: [search, rag, uss-rs, ring]
-
-  - name: uss_scientific_search
-    description: "Scientific and theoretical grounding search. Equivalent to foundation_search."
-    when_to_use: "Use for first-principles reasoning, formal proofs, or theoretical grounding."
-    tier: bronze
-    tags: [search, foundation, scientific, uss-rs]
 
   - name: uss_embed
     description: "Embed text into a vector without a search round-trip via unified-search-rs (:8081) /v1/embed. Dimension depends on active embedding model (384-dim MiniLM default; 768-dim Nomic when use_nomic=true). Returns the raw embedding for downstream Qdrant queries."

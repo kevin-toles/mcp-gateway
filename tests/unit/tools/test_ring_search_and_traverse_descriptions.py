@@ -121,7 +121,7 @@ _COLLECTION_IDS = re.compile(
     r"\b(code_chunks|textbook_code|pattern_instances|code_good_patterns|code_bad_patterns|ascii_diagrams|"
     r"foundation_chapters|scientific_chapters|repo_concepts|code_textbook_bridge|chapter_id|book_id)\b")
 _EXTERNAL = ("ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern "
-             "pattern_search diagram_search foundation_search uss_scientific_search uss_ring_search graph_traverse "
+             "pattern_search diagram_search uss_ring_search graph_traverse "
              "uss_graph_traverse uss_hydrate").split()
 
 
