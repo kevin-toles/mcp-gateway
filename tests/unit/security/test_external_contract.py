@@ -220,7 +220,7 @@ def test_the_coarse_vocabulary_follows_the_http_status():
     assert {s: coarse_error(s) for s in (400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504)} == {
         400: "invalid_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "invalid_request",
         422: "invalid_request", 429: "rate_limited", 500: "internal_error", 502: "unavailable", 503: "unavailable",
-        504: "unavailable"}
+        504: "timeout"}   # ETDI-1.0.2332 (OQ#103 follow-up, v0.421): a backend timeout is `timeout`
 
 
 async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkeypatch):
@@ -253,7 +253,7 @@ _RAISED = [
     (BackendUnavailableError("unified-search-rs", "HTTP 503"), "unavailable", "unified-search-rs"),
     (BackendUnavailableError("unified-search-rs", "HTTP 429"), "rate_limited", "HTTP 429"),
     (BackendUnavailableError("unified-search-rs", "Connection refused"), "unavailable", "Connection refused"),
-    (ToolTimeoutError("uss_ring_search", 30.0), "unavailable", "timed out after 30.0s"),
+    (ToolTimeoutError("uss_ring_search", 30.0), "timeout", "timed out after 30.0s"),   # .2332 (v0.421)
     (CircuitOpenError("unified-search-rs", 12.5), "unavailable", "Circuit open for 'unified-search-rs'"),
 ]
 
@@ -550,3 +550,52 @@ def test_the_allow_list_and_the_heading_key_are_the_ones_the_response_wide_list_
 
     assert HYBRID_VISIBLE_KEYS <= ALLOWED_KEYS
     assert CHAPTER_HEADING_KEY in ALLOWED_KEYS
+
+
+# ── ETDI-1.0.2332 (AC-ETDI-1.0.430 reopened, OQ#103 FOLLOW-UP, v0.421): partial is a status, timeout an error ──────────
+# OQ#94 (v0.366): a search that did not complete "is shown to end users as partial, never as an empty 'no results'"
+# (user: "strip them, and show partial results"). So `partial` never becomes {"error": "partial"}: a 200 with
+# execution_status "partial" keeps its projected results, no_results included; which source failed stays hidden.
+# A backend timeout is the error `timeout` (shared vocabulary, tests/unit/security/test_tool_errors.py).
+
+
+def _partial(body: dict, outcome: str) -> dict:
+    return {**copy.deepcopy(body), "execution_status": "partial", "retrieval_outcome": outcome,
+            "failed_sources": ["chapters"]}
+
+
+@pytest.mark.parametrize("name", ["hybrid", "ring"])
+def test_a_partial_answer_keeps_its_results_and_says_partial(name):
+    from src.security.external_contract import project
+
+    complete = project({**copy.deepcopy(FIXTURE[name]), "execution_status": "complete",
+                        "retrieval_outcome": "results"}, collection="chapters")
+    out = project(_partial(FIXTURE[name], "results"), collection="chapters")
+
+    assert "error" not in out
+    assert out["results"] == complete["results"] and out["results"]
+    assert (out["execution_status"], out["retrieval_outcome"]) == ("partial", "results")
+    assert "failed_sources" not in _keys(out, set()) and "chapters" not in json.dumps(
+        {k: v for k, v in out.items() if k != "results"}), "which source failed stays hidden (OQ#94)"
+
+
+def test_a_partial_answer_with_no_results_is_partial_never_an_error_or_a_bare_empty():
+    from src.security.external_contract import project
+
+    out = project(_partial({"results": [], "total": 0}, "no_results"), collection="chapters")
+    assert out == {"results": [], "execution_status": "partial", "retrieval_outcome": "no_results"}
+
+
+def test_the_external_vocabulary_is_the_eight_error_codes_plus_the_partial_status():
+    from src.security.external_contract import COARSE_HTTP_STATUS, EXTERNAL_CODES, STATUS_ONLY_CODES
+
+    assert STATUS_ONLY_CODES == {"partial"}
+    assert EXTERNAL_CODES == set(COARSE_HTTP_STATUS) | STATUS_ONLY_CODES and len(EXTERNAL_CODES) == 9
+    assert {"timeout", "partial"} <= EXTERNAL_CODES and not STATUS_ONLY_CODES & set(COARSE_HTTP_STATUS)
+
+
+def test_a_uss_rs_504_reaches_the_external_agent_as_timeout():
+    from src.security.external_contract import project
+
+    assert project({"error": "ring 1 timed out after 30000 ms"}, status_code=504, tool="uss_ring_search") == {
+        "error": "timeout"}
