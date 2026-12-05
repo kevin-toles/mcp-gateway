@@ -46,11 +46,15 @@ _TYPE_BY_COLLECTION: dict[str, str] = {
     "repo_concepts": "concept",
 }
 
+# The key the chapter heading reaches the agent under (AC-ETDI-1.0.520, v0.419; EXAMPLES.md spec gap 9). An
+# implementation detail: USS-RS's own field name, the one the ring, hybrid and hydrate projections already emit.
+CHAPTER_HEADING_KEY = "chapter_title"
+
 # Kept content, named once: output key ← the USS-RS field(s) it is read from, first present wins.
 _KEPT: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("label", ("label",)),                                    # step 3 neutral label (neutral mode only)
     ("content", ("content",)),                                # passage text, code, diagram text
-    ("chapter_title", ("chapter_title",)),                    # the chapter heading
+    (CHAPTER_HEADING_KEY, ("chapter_title",)),                # the chapter heading (a hit's `title` is its book)
     ("granularity", ("granularity",)),                        # level
     ("bloom_tier_level", ("bloom_tier_level",)),              # level
     ("subdomain", ("subdomain", "primary_subdomain")),
@@ -61,6 +65,14 @@ _KEPT: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 # The parts of a secondary tag that say what a result is (step 8: not its score).
 _SECONDARY_TAG_KEPT: tuple[str, ...] = ("domain", "subdomain", "kf")
+
+# The keys a hybrid result may carry (AC-ETDI-1.0.520, BEH-11.11 step 8, v0.419): its id, content type, the step 3
+# kept content plus secondary_tags without their score — what is left after step 3's removals (book title, author,
+# publisher, ISBN, page range, edition and year, chapter_id, book_id, file-stem ids, similar_chapters, collection
+# names) and §9 OQ#95's hidden fields (score, vector_score, graph_score, tier_boost_applied, term_match_count,
+# focus_score, domain_filter_adjustment, similar_chapters_boost, subject_match, expansion_terms). Every hybrid item is
+# filtered through it, so a field outside it never passes, even one a later edit of _item lets through.
+HYBRID_VISIBLE_KEYS: frozenset[str] = frozenset({"id", "type", "secondary_tags"} | {k for k, _ in _KEPT})
 
 # Every key an external response may carry (the leak tests assert nothing outside it).
 ALLOWED_KEYS: frozenset[str] = frozenset(
@@ -130,7 +142,7 @@ def _project(body: Any, collection: str = "", status_code: int = 200, tool: str 
         return {"results": [_traverse_row(n) for n in body.get("nodes") or [] if isinstance(n, dict)]}
     if "items" in body:
         return {"results": [_hydrated(i) for i in body.get("items") or [] if isinstance(i, dict)]}
-    return {"results": _dedup(_item(r, collection) for r in body.get("results") or [] if isinstance(r, dict))}
+    return {"results": _dedup(_hybrid_item(r, collection) for r in body.get("results") or [] if isinstance(r, dict))}
 
 
 def _ring(body: dict) -> dict:
@@ -186,6 +198,11 @@ def _item(result: dict, collection: str = "") -> dict:
     if tags:
         item["secondary_tags"] = [{k: t[k] for k in _SECONDARY_TAG_KEPT if k in t} for t in tags if isinstance(t, dict)]
     return item
+
+
+def _hybrid_item(result: dict, collection: str) -> dict:
+    """A hybrid hit, passing only HYBRID_VISIBLE_KEYS (AC-ETDI-1.0.520)."""
+    return {k: v for k, v in _item(result, collection).items() if k in HYBRID_VISIBLE_KEYS}
 
 
 def _content_type(result: dict, sources: list, collection: str) -> str:
