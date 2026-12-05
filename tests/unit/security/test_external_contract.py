@@ -475,3 +475,78 @@ async def test_a_projected_backend_error_is_an_mcp_error():
     text = " ".join(getattr(c, "text", "") for c in result.content)
     assert result.is_error, text
     assert "invalid_request" in text and "relationship type" not in text, text
+
+
+# ── ETDI-1.0.2330 (AC-ETDI-1.0.520, v0.419): the hybrid visible-key allow-list plus the named chapter-heading key ─────
+# BEH-11.11 step 8 (Phase 2, dormant since v0.275): a hybrid result passes only an explicit list of visible keys — the
+# keys left after step 3's removals and §9 OQ#95's hidden fields — and the chapter heading reaches the agent under one
+# named key (json-response-examples-2026-12-05/EXAMPLES.md spec gap 9: "the chapter heading has no named key").
+
+# Step 3 (neutral mode) removes source identity: book title (a hit's `title` is its book), author, publisher, ISBN,
+# page range, edition and year fields, chapter_id, book_id, every file-stem id, similar_chapters targets, collection names.
+_STEP3_REMOVED = {"title", "book_title", "author", "publisher", "isbn", "page_range", "pages", "edition",
+                  "publication_year", "copyright_year", "year", "chapter_id", "book_id", "text_id",
+                  "parent_chapter_id", "span_id", "pg_id", "parent_passage_id", "similar_chapters", "collection"}
+# §9 OQ#95: the hybrid SearchResultItem's fields moved to the hidden part, plus the response's expansion_terms.
+_OQ95_HIDDEN = {"score", "vector_score", "graph_score", "tier_boost_applied", "term_match_count", "focus_score",
+                "domain_filter_adjustment", "similar_chapters_boost", "subject_match", "expansion_terms"}
+# Payload fields of the real V005 chapter (fixture) that are internal classification data, never named visible.
+_PAYLOAD_INTERNAL = {"ambiguity_index", "classification_source", "classification_status", "cross_domain_signals",
+                     "diverges_from_parent", "domain_scores", "embedding_dim", "embedding_model", "keywords",
+                     "kf_scores", "number", "primary_confidence", "subdomain_scores", "summary", "taxonomy_version",
+                     "concepts", "graph_metadata", "focus_area_applied", "tier"}
+
+
+def _hybrid_with_every_field() -> dict:
+    """The real hybrid response, its first hit also carrying every step 3 field and a key USS-RS might add later."""
+    body = copy.deepcopy(FIXTURE["hybrid"])
+    hit = body["results"][0]
+    hit["payload"].update({"author": "A. Author", "publisher": "P", "isbn": "978-0", "page_range": "1-20",
+                           "edition": "2", "publication_year": 2020, "book_id": "bk-x", "parent_chapter_id": "ch-x",
+                           "similar_chapters": [{"chapter_id": "ch-y"}], "collection": "chapters",
+                           "a_field_uss_rs_adds_later": "must stay hidden"})
+    hit["a_top_level_field_added_later"] = 1
+    return body
+
+
+def test_the_hybrid_visible_keys_are_an_explicit_list_disjoint_from_the_removed_and_hidden_fields():
+    from src.security.external_contract import CHAPTER_HEADING_KEY, HYBRID_VISIBLE_KEYS
+
+    assert isinstance(HYBRID_VISIBLE_KEYS, frozenset) and HYBRID_VISIBLE_KEYS
+    assert not HYBRID_VISIBLE_KEYS & (_STEP3_REMOVED | _OQ95_HIDDEN | _PAYLOAD_INTERNAL)
+    assert {"id", "type", "content", CHAPTER_HEADING_KEY} <= HYBRID_VISIBLE_KEYS
+
+
+def test_every_hybrid_result_passes_only_listed_keys():
+    """Mutation: an unlisted key passing (a field USS-RS adds later, or a removed one) turns this red."""
+    from src.security.external_contract import HYBRID_VISIBLE_KEYS, project
+
+    out = project(_hybrid_with_every_field(), collection="chapters", tool="hybrid_search")
+    assert len(out["results"]) == len(FIXTURE["hybrid"]["results"])
+    for item in out["results"]:
+        assert set(item) <= HYBRID_VISIBLE_KEYS, sorted(set(item) - HYBRID_VISIBLE_KEYS)
+    found = _keys(out, set())
+    assert not found & (_STEP3_REMOVED | _OQ95_HIDDEN | _PAYLOAD_INTERNAL), sorted(
+        found & (_STEP3_REMOVED | _OQ95_HIDDEN | _PAYLOAD_INTERNAL))
+    assert "a_field_uss_rs_adds_later" not in found and "a_top_level_field_added_later" not in found
+    assert "must stay hidden" not in json.dumps(out) and "A. Author" not in json.dumps(out)
+
+
+def test_the_chapter_heading_reaches_the_agent_under_the_named_key_and_the_book_title_never_does():
+    from src.security.external_contract import CHAPTER_HEADING_KEY, project
+
+    body = copy.deepcopy(FIXTURE["hybrid"])
+    hit = body["results"][0]["payload"]
+    hit["chapter_title"] = "Segment 38 (pages 352-363)"
+    out = project(body, collection="chapters", tool="hybrid_search")
+
+    first = out["results"][0]
+    assert first[CHAPTER_HEADING_KEY] == "Segment 38", "the heading, its page range stripped (step 3, v0.257)"
+    assert hit["title"] not in json.dumps(out), "the payload's title is the book title (step 3 removes it)"
+
+
+def test_the_allow_list_and_the_heading_key_are_the_ones_the_response_wide_list_permits():
+    from src.security.external_contract import ALLOWED_KEYS, CHAPTER_HEADING_KEY, HYBRID_VISIBLE_KEYS
+
+    assert HYBRID_VISIBLE_KEYS <= ALLOWED_KEYS
+    assert CHAPTER_HEADING_KEY in ALLOWED_KEYS
