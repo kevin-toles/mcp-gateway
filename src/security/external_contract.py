@@ -97,6 +97,14 @@ from src.security.tool_errors import (  # noqa: E402,F401
 )
 
 
+# The external vocabulary (§9 OQ#103 plus its FOLLOW-UP, v0.421): the eight error codes — the seven plus `timeout`,
+# shared with the Admin path — and the status-only `partial`, which is never an error: a 200 whose execution_status is
+# "partial" keeps its projected results, no_results included, and says partial (§9 OQ#94, v0.366: "show partial
+# results"); which source failed (`failed_sources`) stays hidden.
+STATUS_ONLY_CODES: frozenset[str] = frozenset({"partial"})
+EXTERNAL_CODES: frozenset[str] = frozenset(COARSE_HTTP_STATUS) | STATUS_ONLY_CODES
+
+
 _RAW_POINT_ID = re.compile(
     r"^(?:[a-z0-9_]+_)?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$", re.I)
 

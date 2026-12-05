@@ -18,8 +18,11 @@ import re
 import uuid
 from typing import Any
 
+# §9 OQ#103 (DECIDED v0.257): the seven codes; its FOLLOW-UP (v0.421, due since OQ#94 v0.366) adds `timeout` for a
+# backend 504 and the dispatcher's ToolTimeoutError — one vocabulary for the Admin path and the external contract.
+# `partial` is a status, never an error (OQ#94: "show partial results"): it is no code here.
 _COARSE_BY_STATUS: dict[int, str] = {401: "unauthorized", 403: "forbidden", 404: "not_found", 429: "rate_limited",
-                                     502: "unavailable", 503: "unavailable", 504: "unavailable"}
+                                     502: "unavailable", 503: "unavailable", 504: "timeout"}
 
 
 def coarse_error(status_code: int) -> str:
@@ -253,8 +256,8 @@ def coarse_errors(tool: str):
                 out = await handler(*args, **kwargs)
             except (BackendUnavailableError, ToolTimeoutError, CircuitOpenError, BreakerOpenError) as exc:
                 limited = isinstance(exc, BackendUnavailableError) and "HTTP 429" in (exc.detail or "")
-                coarse = "rate_limited" if limited else "unavailable"
                 status = 429 if limited else 504 if isinstance(exc, ToolTimeoutError) else 503
+                coarse = coarse_error(status)   # rate_limited, timeout (OQ#103 follow-up, v0.421) or unavailable
                 _audit_error(tool, status, coarse, {"exception": type(exc).__name__, "message": str(exc)})
                 raise ToolError(coarse) from None
             if isinstance(out, dict) and set(out) == {"error"} and out["error"] in COARSE_HTTP_STATUS:
@@ -284,7 +287,8 @@ def retired_text(tool: str) -> str:
 
 # The HTTP status a coarse error answers with on the REST route.
 COARSE_HTTP_STATUS: dict[str, int] = {"invalid_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
-                                      "rate_limited": 429, "unavailable": 503, "internal_error": 500}
+                                      "rate_limited": 429, "unavailable": 503, "timeout": 504,
+                                      "internal_error": 500}
 
 
 def checked(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
