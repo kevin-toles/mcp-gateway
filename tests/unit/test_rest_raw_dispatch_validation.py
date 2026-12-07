@@ -123,3 +123,30 @@ def test_a_key_the_model_does_not_declare_is_not_dispatched():
 
     assert resp.status_code == 200, resp.text
     assert "not_a_field" not in _sent(dispatcher)
+
+
+# ── one payload contract per tool: REST sends what MCP sends (orchestrator, after 32bda4a) ─────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_rest_and_mcp_send_the_same_payload_for_a_raw_tool():
+    """graph_query's MCP handler dispatches GraphQueryInput(...).model_dump(); the REST raw path sends the same dict,
+    defaults included (parameters: {})."""
+    from pathlib import Path
+
+    from fastmcp import Client
+
+    from src.security.output_sanitizer import OutputSanitizer
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
+
+    cypher = "MATCH (n:Concept) RETURN n.name LIMIT 5"
+    client, rest_dispatcher = _rest()
+    assert client.post("/api/v1/tools/graph_query", json={"cypher": cypher}).status_code == 200
+
+    _, mcp_dispatcher = _rest()
+    registry = ToolRegistry(Path(__file__).resolve().parents[2] / "config" / "tools.yaml")
+    async with Client(create_mcp_server(registry, mcp_dispatcher, OutputSanitizer())) as mcp:
+        await mcp.call_tool("graph_query", {"cypher": cypher})
+
+    assert _sent(rest_dispatcher) == _sent(mcp_dispatcher) == {"cypher": cypher, "parameters": {}}
