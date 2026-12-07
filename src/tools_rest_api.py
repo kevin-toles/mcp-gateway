@@ -191,7 +191,7 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any], reques
 def _validate_rest_payload(tool_name: str, payload: dict[str, Any],
                            request: Request | None) -> dict[str, Any] | JSONResponse:
     """Run the tool's input model on a raw-dispatched REST body (AC-ETDI-1.0.555): the body as the model normalised it
-    (only the fields the caller set, plus those its validators set), or a coarse 400 if it fails."""
+    — its full model_dump(), defaults included, the same payload the tool's MCP handler sends — or a coarse 400."""
     from pydantic import ValidationError
 
     model = _INPUT_MODELS.get(tool_name)
@@ -206,7 +206,7 @@ def _validate_rest_payload(tool_name: str, payload: dict[str, Any],
             request.state.audit_input = payload
             request.state.audit_result = {"error": "invalid_request"}
         return JSONResponse(status_code=400, content={"error": "invalid_request"})
-    return validated.model_dump(exclude_unset=True)
+    return validated.model_dump()
 
 
 def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
@@ -280,7 +280,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         payload = _normalize_rest_payload(tool_name, payload)
         # AC-ETDI-1.0.555 (v0.505): the tool's own input model runs before dispatch, as it does on MCP. A body that fails
         # it is a coarse 400 invalid_request naming no field (AC-.452), its validation text in the audit only; a valid
-        # body is dispatched as the model normalised it (sanitised, aliases resolved, undeclared keys dropped).
+        # body is dispatched as the model normalised it (full model_dump, as MCP sends; undeclared keys dropped).
         payload = _validate_rest_payload(tool_name, payload, request)
         if isinstance(payload, JSONResponse):
             return payload
