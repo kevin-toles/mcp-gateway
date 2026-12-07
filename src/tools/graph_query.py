@@ -2,6 +2,7 @@
 
 from src.models.schemas import GraphQueryInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security.signature_filter import without_signatures
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "graph_query"
@@ -20,6 +21,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             parameters=parameters if parameters is not None else {},
         )
         result = await dispatcher.dispatch(TOOL_NAME, validated.model_dump())
-        return sanitizer.sanitize(result.body)
+        return sanitizer.sanitize(without_signatures(result.body))   # AC-ETDI-1.0.584
 
     return graph_query
