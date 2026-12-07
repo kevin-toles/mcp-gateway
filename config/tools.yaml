@@ -47,7 +47,7 @@ tools:
     tags: [search, rag, knowledge]
 
   - name: knowledge_refine
-    description: "Targeted single-collection KB search with optional Bloom tier or code quality tier filter. Bypasses taxonomy expansion for precision."
+    description: "Targeted single-collection KB search with an optional Bloom tier filter. Bypasses taxonomy expansion for precision."
     when_to_use: "Use after knowledge_search or graph_traverse has identified the right collection and you need depth not breadth. Part of W-1 (step 2), W-6 (step 3)."
     tier: bronze
     tags: [search, rag, knowledge]

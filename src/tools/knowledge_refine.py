@@ -7,7 +7,7 @@ collection and applies MMR reranking by default for within-collection diversity.
 Use this tool when:
 - You already know which collection holds the relevant content
 - You want to narrow down results within chapters or code_chunks
-- You need filtered results (Bloom tier, CRE quality tier)
+- You need filtered results (Bloom tier)
 """
 
 from src.models.schemas import KnowledgeRefineInput
@@ -28,7 +28,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         collection: str = "chapters",
         limit: int = 5,
         bloom_tier_filter: list[int] | None = None,
-        quality_tier_filter: list[int] | None = None,
         mmr_rerank: bool = True,
     ) -> dict:
         """Targeted search within a single KB collection.
@@ -48,8 +47,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             limit: Maximum results (1-20, default 5).
             bloom_tier_filter: Filter chapters by Bloom cognitive tier (0-6).
                 E.g., [0, 1, 2] for Foundational/Comprehension tiers.
-            quality_tier_filter: Filter code examples by quality tier (1=flagship,
-                2=standard, 3=supplemental).
             mmr_rerank: Apply MMR diversity reranking (default True).
         """
         validated = KnowledgeRefineInput(
@@ -57,7 +54,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             collection=collection,
             limit=limit,
             bloom_tier_filter=bloom_tier_filter,
-            quality_tier_filter=quality_tier_filter,
             mmr_rerank=mmr_rerank,
         )
         collection = "chapters" if validated.collection in ("chapters", "textbooks") else validated.collection
@@ -74,8 +70,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["granularity"] = granularity
         if validated.bloom_tier_filter is not None:
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
-        if validated.quality_tier_filter is not None:
-            payload["quality_tier_filter"] = validated.quality_tier_filter
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

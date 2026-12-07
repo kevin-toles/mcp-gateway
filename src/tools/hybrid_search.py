@@ -25,7 +25,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         semantic_weight: float = 0.7,
         keyword_weight: float = 0.3,
         bloom_tier_filter: list[int] | None = None,
-        quality_tier_filter: list[int] | None = None,
         bloom_tier_boost: bool = True,
         # Graph control
         include_graph: bool = True,
@@ -78,7 +77,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             semantic_weight=semantic_weight,
             keyword_weight=keyword_weight,
             bloom_tier_filter=bloom_tier_filter,
-            quality_tier_filter=quality_tier_filter,
             bloom_tier_boost=bloom_tier_boost,
             include_graph=include_graph,
             mmr_rerank=mmr_rerank,
@@ -113,8 +111,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # Conditionally include tier filters (omit when None for backward compat)
         if validated.bloom_tier_filter is not None:
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
-        if validated.quality_tier_filter is not None:
-            payload["quality_tier_filter"] = validated.quality_tier_filter
         # Conditionally include custom focus fields (omit when None)
         if validated.focus_areas is not None:
             payload["focus_areas"] = validated.focus_areas

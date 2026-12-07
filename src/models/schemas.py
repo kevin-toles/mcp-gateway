@@ -106,10 +106,7 @@ class HybridSearchInput(BaseModel):
         default=None,
         description="Bloom cognitive tier filter for chapters (int 0-6: T0=0 … T6=6)",
     )
-    quality_tier_filter: list[int] | None = Field(
-        default=None,
-        description="CRE repo quality tier filter for code_chunks (1=flagship, 2=standard, 3=supplemental)",
-    )
+    # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
     bloom_tier_boost: bool = Field(
         default=True,
         description="Apply Bloom/CRE tier-based score boosting to results",
@@ -190,16 +187,13 @@ class HybridSearchInput(BaseModel):
                     raise ValueError(msg)
         return v
 
-    @field_validator("quality_tier_filter", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def validate_quality_tier_filter(cls, v: list[int] | None) -> list[int] | None:
-        """Enforce CRE quality tier range 1-3."""
-        if v is not None:
-            for tier in v:
-                if tier < 1 or tier > 3:
-                    msg = f"quality_tier_filter value {tier} out of range 1-3"
-                    raise ValueError(msg)
-        return v
+    def refuse_quality_tier_filter(cls, data: Any) -> Any:
+        """quality_tier_filter is retired (AC-ETDI-1.0.532, §9 OQ#119): a call still carrying it is refused naming it."""
+        if isinstance(data, dict) and "quality_tier_filter" in data:
+            raise ValueError("quality_tier_filter is no longer supported; remove it")
+        return data
 
     @model_validator(mode="after")
     def normalize_result_count(self) -> "HybridSearchInput":
@@ -1176,10 +1170,7 @@ class KnowledgeRefineInput(BaseModel):
         default=None,
         description="Filter chapters by Bloom cognitive tier (0-6)",
     )
-    quality_tier_filter: list[int] | None = Field(
-        default=None,
-        description="Filter code_chunks by CRE quality tier (1=flagship, 2=standard, 3=supplemental)",
-    )
+    # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
     mmr_rerank: bool = Field(
         default=True,
         description="Apply MMR reranking for diversity within the single collection",
@@ -1199,14 +1190,13 @@ class KnowledgeRefineInput(BaseModel):
                     raise ValueError(f"bloom_tier_filter value {tier} out of range 0-6")
         return v
 
-    @field_validator("quality_tier_filter", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def validate_quality_tier(cls, v: list[int] | None) -> list[int] | None:
-        if v is not None:
-            for tier in v:
-                if tier < 1 or tier > 3:
-                    raise ValueError(f"quality_tier_filter value {tier} out of range 1-3")
-        return v
+    def refuse_quality_tier_filter(cls, data: Any) -> Any:
+        """quality_tier_filter is retired (AC-ETDI-1.0.532, §9 OQ#119): a call still carrying it is refused naming it."""
+        if isinstance(data, dict) and "quality_tier_filter" in data:
+            raise ValueError("quality_tier_filter is no longer supported; remove it")
+        return data
 
     @model_validator(mode="after")
     def normalize_result_count(self) -> "KnowledgeRefineInput":
