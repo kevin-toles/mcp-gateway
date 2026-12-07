@@ -190,23 +190,58 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any], reques
 
 def _validate_rest_payload(tool_name: str, payload: dict[str, Any],
                            request: Request | None) -> dict[str, Any] | JSONResponse:
-    """Run the tool's input model on a raw-dispatched REST body (AC-ETDI-1.0.555): the body as the model normalised it
-    — its full model_dump(), defaults included, the same payload the tool's MCP handler sends — or a coarse 400."""
+    """Run the tool's input model on a raw-dispatched REST body (AC-ETDI-1.0.555): the body, for the tool's own handler
+    to map onto its backend payload (AC-ETDI-1.0.557), or a coarse 400 if the model refuses it."""
     from pydantic import ValidationError
 
     model = _INPUT_MODELS.get(tool_name)
     if model is None:
         return payload
     try:
-        validated = model.model_validate(payload)
+        model.model_validate(payload)
     except (ValidationError, ValueError, TypeError) as exc:
-        tool_errors._audit_error(tool_name, 400, "invalid_request",
-                                 {"refused": "bad argument on the REST route", "detail": str(exc)})
-        if request is not None:   # AC-ETDI-1.0.481: the full entry carries the arguments (secrets redacted) and result
-            request.state.audit_input = payload
-            request.state.audit_result = {"error": "invalid_request"}
-        return JSONResponse(status_code=400, content={"error": "invalid_request"})
-    return validated.model_dump()
+        return _refuse_rest_argument(tool_name, payload, exc, request)
+    return payload
+
+
+def _refuse_rest_argument(tool_name: str, payload: dict[str, Any], exc: Exception,
+                          request: Request | None) -> JSONResponse:
+    """A coarse 400 invalid_request naming no field (AC-.452); the validation text goes to the audit log only."""
+    tool_errors._audit_error(tool_name, 400, "invalid_request",
+                             {"refused": "bad argument on the REST route", "detail": str(exc)})
+    if request is not None:   # AC-ETDI-1.0.481: the full entry carries the arguments (secrets redacted) and result
+        request.state.audit_input = payload
+        request.state.audit_result = {"error": "invalid_request"}
+    return JSONResponse(status_code=400, content={"error": "invalid_request"})
+
+
+def _drop_resolved_paging_alias(handler: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """_normalize_rest_payload copies limit into top_k (or back) for the model; the handler takes one of the two, so the
+    copy it does not take is dropped when it only repeats the one it does. Any other unknown argument still refuses."""
+    import inspect
+
+    params = inspect.signature(handler).parameters
+    payload = dict(payload)
+    for alias, canonical in (("limit", "top_k"), ("top_k", "limit")):
+        if alias in payload and alias not in params and canonical in params and payload.get(canonical) == payload[alias]:
+            payload.pop(alias)
+    return payload
+
+
+class _RecordingDispatcher:
+    """The real dispatcher, recording the last backend result a handler got — the REST envelope's status_code and
+    elapsed_ms come from it (AC-ETDI-1.0.465: a backend error answers with its own status)."""
+
+    def __init__(self, dispatcher: ToolDispatcher) -> None:
+        self._dispatcher = dispatcher
+        self.last = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._dispatcher, name)
+
+    async def dispatch(self, *args: Any, **kwargs: Any) -> Any:
+        self.last = await self._dispatcher.dispatch(*args, **kwargs)
+        return self.last
 
 
 def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
@@ -280,7 +315,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
         payload = _normalize_rest_payload(tool_name, payload)
         # AC-ETDI-1.0.555 (v0.505): the tool's own input model runs before dispatch, as it does on MCP. A body that fails
         # it is a coarse 400 invalid_request naming no field (AC-.452), its validation text in the audit only; a valid
-        # body is dispatched as the model normalised it (full model_dump, as MCP sends; undeclared keys dropped).
+        # body goes on to the tool's own handler (AC-ETDI-1.0.557).
         payload = _validate_rest_payload(tool_name, payload, request)
         if isinstance(payload, JSONResponse):
             return payload
@@ -304,11 +339,23 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 "elapsed_ms": 0,
             }
 
+        # AC-ETDI-1.0.557 (v0.509): the backend is reached through the tool's own MCP handler, so REST and MCP send one
+        # payload contract per tool; the envelope stays {tool, status_code, body, elapsed_ms}, the handler's result as body
+        from fastmcp.exceptions import ToolError
+        from pydantic import ValidationError
+
+        from src.server import _HANDLER_FACTORIES
+
+        recorder = _RecordingDispatcher(dispatcher)
+        handler = _HANDLER_FACTORIES[tool_name](recorder, OutputSanitizer())
+        payload = _drop_resolved_paging_alias(handler, payload)
         try:
-            result = await dispatcher.dispatch(   # AC-ETDI-1.0.465: the route's declared method
-                tool_name=tool_name,
-                payload=payload,
-            )
+            body = await handler(**payload)
+        except (ValidationError, TypeError) as exc:
+            return _refuse_rest_argument(tool_name, payload, exc, request)
+        except ToolError as exc:
+            coarse = str(exc)
+            return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
         except Exception as exc:
             logger.exception("Tool dispatch failed for %s", tool_name)
             raise HTTPException(
@@ -316,16 +363,18 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 detail=f"Tool '{tool_name}' dispatch failed: {exc}",
             ) from exc
 
-        request.state.audit_status_code = result.status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
+        result = recorder.last
+        status_code = result.status_code if result is not None else 200
+        request.state.audit_status_code = status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
         request.state.audit_input = payload   # AC-ETDI-1.0.481: a full entry's arguments (secret values redacted)
-        request.state.audit_result = result.body   # and its result body, which decides an empty call
+        request.state.audit_result = body   # and its result body, which decides an empty call
         wrapper = {
             "tool": tool_name,
-            "status_code": result.status_code,
-            "body": result.body,
-            "elapsed_ms": result.elapsed_ms,
+            "status_code": status_code,
+            "body": body,
+            "elapsed_ms": result.elapsed_ms if result is not None else 0,
         }
         # AC-ETDI-1.0.465: a backend error answers with its own status, never a 200 wrapper around it
-        return JSONResponse(status_code=result.status_code if result.status_code >= 400 else 200, content=wrapper)
+        return JSONResponse(status_code=status_code if status_code >= 400 else 200, content=wrapper)
 
     return router

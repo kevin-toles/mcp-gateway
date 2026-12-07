@@ -94,7 +94,8 @@ def test_a_null_byte_is_stripped_before_dispatch():
     resp = client.post("/api/v1/tools/llm_complete", json={"prompt": "explain fencing\u0000 tokens"})
 
     assert resp.status_code == 200, resp.text
-    assert _sent(dispatcher)["prompt"] == "explain fencing tokens"
+    # ETDI-1.0.2430 (AC-.557): llm_complete reaches its backend through its handler, in the OpenAI-shaped request
+    assert _sent(dispatcher)["messages"][-1]["content"] == "explain fencing tokens"
 
 
 def test_a_valid_body_dispatches_the_model_normalised_payload():

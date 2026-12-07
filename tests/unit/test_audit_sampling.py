@@ -278,7 +278,7 @@ def test_the_rest_routes_dispatched_tool_hands_its_result_to_the_full_entry(tmp_
 
 def test_the_rest_routes_dispatched_tool_hands_a_backend_error_to_the_full_entry(tmp_path, audit_settings):
     entry = _rest_route_entry(tmp_path, None, {"error": "backend returned HTTP 422"}, status_code=422,
-                              payload={"task_id": "t-1", "password": "p-test-not-real"})
+                              payload={"task_id": "t-1"})   # .2430: an undeclared key is refused 400
     assert entry["full"] is True and entry["full_reason"] == "error" and entry["status_code"] == 422
     assert entry["result"] == {"error": "backend returned HTTP 422"} and entry["input"] == {"task_id": "t-1"}
 

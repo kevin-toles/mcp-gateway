@@ -94,12 +94,21 @@ class _Recorder:
         return MagicMock(status_code=200, body=dict(BACKEND_BODY), elapsed_ms=1.0)
 
 
+def _fresh_caches() -> None:
+    """audit_codebase_scan dedups by payload for 300 s (module-level); each call here must reach the dispatcher."""
+    from src.tools import audit_codebase_scan
+
+    audit_codebase_scan._RECENT_RESULTS.clear()
+    audit_codebase_scan._INFLIGHT.clear()
+
+
 def _rest_call(tool: str, args: dict):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from src.tools_rest_api import create_tools_router
 
+    _fresh_caches()
     recorder = _Recorder()
     app = FastAPI()
     app.include_router(create_tools_router(recorder))
@@ -114,6 +123,7 @@ async def _mcp_calls(tool: str, args: dict) -> list[tuple]:
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
 
+    _fresh_caches()
     recorder = _Recorder()
     server = create_mcp_server(ToolRegistry(ROOT / "config" / "tools.yaml"), recorder, OutputSanitizer())
     async with Client(server) as client:
