@@ -16,7 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import _INPUT_MODELS
@@ -25,6 +26,7 @@ from src.tools import (
     batch_extract_metadata as batch_extract_metadata_tool,
     convert_pdf_to_json as convert_pdf_to_json_tool,
 )
+from src.security import tool_errors
 from src.security.output_sanitizer import OutputSanitizer
 
 logger = logging.getLogger(__name__)
@@ -125,6 +127,67 @@ def _normalize_rest_payload(tool_name: str, payload: dict[str, Any]) -> dict[str
     return normalized
 
 
+async def _preflight_after_wake(dispatcher: ToolDispatcher, tool_name: str) -> None:
+    """The diagnostics preflight, after the request has woken its backend (lifecycle bug, 2026-11-29: valid requests
+    drive service lifecycle — a health check never refuses first). If the backend is not healthy, wake it through the
+    same HWC path dispatch uses (``ToolDispatcher._try_auto_start``: POST :8079/activity/{svc}?wait=true), then
+    preflight again; a backend still unhealthy after the wake raises the preflight's RuntimeError."""
+    from src.core.config import Settings
+    from src.preflight import _service_base_url, preflight_check
+    from src.tool_dispatcher import _TOOL_SERVICE_NAMES
+
+    settings = Settings()
+    try:
+        await preflight_check(tool_name, settings)
+        return
+    except RuntimeError:
+        service = _TOOL_SERVICE_NAMES.get(tool_name)
+        base_url = _service_base_url(str(service), settings) if service else None
+        if not base_url:
+            raise
+        await dispatcher._try_auto_start(str(service), base_url)
+    await preflight_check(tool_name, settings)
+
+
+async def _call_external(dispatcher: ToolDispatcher, tool_name: str, payload: dict[str, Any],
+                         request: Request | None = None) -> JSONResponse:
+    """An external tool over REST goes through its own handler, exactly as over MCP (AC-ETDI-1.0.443, BEH-11.11 step
+    8): input validation plus argument mapping, ExternalContract outbound plus projection, coarse errors. A bad
+    argument is ``invalid_request`` naming no field (the validation text goes to the audit log); USS-RS's own error
+    text never reaches the caller."""
+    import importlib
+
+    handler = importlib.import_module(f"src.tools.{tool_name}").create_handler(dispatcher, OutputSanitizer())
+    token = tool_errors.begin_call(reuse=True)   # AC-ETDI-1.0.451: one id with the HTTP request's own entry
+    try:
+        return await _run_external(handler, tool_name, payload, request)
+    finally:
+        tool_errors.end_call(token)
+
+
+async def _run_external(handler, tool_name: str, payload: dict[str, Any], request: Request | None = None) -> JSONResponse:
+    from fastmcp.exceptions import ToolError
+    from pydantic import ValidationError
+
+    if request is not None:   # AC-ETDI-1.0.481: a full audit entry carries the arguments (secret values redacted)
+        request.state.audit_input = payload
+
+    try:
+        body = await handler(**payload)
+    except (ValidationError, TypeError) as exc:
+        tool_errors._audit_error(tool_name, 400, "invalid_request",
+                                       {"refused": "bad argument on the REST route", "detail": str(exc)})
+        return JSONResponse(status_code=400, content={"error": "invalid_request"})
+    except ToolError as exc:
+        coarse = str(exc)
+        return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
+    if request is not None:   # AC-ETDI-1.0.481: and the result body, which decides an empty call
+        request.state.audit_result = body
+    if isinstance(body, dict) and set(body) == {"error"}:
+        return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(body["error"], 500), content=body)
+    return JSONResponse(status_code=200, content={"tool": tool_name, "body": body})
+
+
 def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
     """Create a router with a REST endpoint for each tool in the dispatcher.
 
@@ -138,13 +201,12 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
 
     @router.get("/")
     async def list_tools() -> dict:
-        """List all available tools with their backend routes."""
+        """List all available tools — names and timeouts only, never a backend host, port or route (AC-ETDI-1.0.447)."""
         routes = dispatcher.routes
         return {
             "tools": [
                 {
                     "name": name,
-                    "backend_url": f"{route.base_url}{route.path}",
                     "timeout": route.timeout,
                 }
                 for name, route in sorted(routes.items())
@@ -161,23 +223,36 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             503: {"description": "Preflight dependency check failed"},
         },
     )
-    async def call_tool(tool_name: str, payload: dict[str, Any], diagnostics: bool = False) -> dict:
+    async def call_tool(tool_name: str, payload: dict[str, Any], request: Request, diagnostics: bool = False) -> dict:
         """Call a tool by name via REST (LLM-friendly). Preflight check is diagnostics-only."""
         from src.core.config import Settings
         from src.preflight import preflight_check
 
+        # AC-ETDI-1.0.452 (v0.268): an external tool goes to its own handler before any route lookup — ask and
+        # search_in have no dispatcher route of their own. The opt-in diagnostics preflight runs for it too (v0.269); a
+        # failure is a coarse 503 "unavailable", the preflight's text (it names the service) to the audit log only.
+        # The preflight wakes a cold backend through HWC first (_preflight_after_wake).
+        if tool_name in tool_errors.RETIRED_TOOLS:   # AC-ETDI-1.0.501: 410 Gone, naming the replacement
+            tool_errors._audit_error(tool_name, 410, "not_found", {"retired": tool_name})
+            return JSONResponse(status_code=410, content={"error": tool_errors.retired_text(tool_name)})
+        if tool_name in tool_errors.HANDLER_TOOLS:
+            if diagnostics:
+                try:
+                    await _preflight_after_wake(dispatcher, tool_name)
+                except RuntimeError as e:
+                    tool_errors._audit_error(tool_name, 503, "unavailable", {"preflight": str(e)})
+                    return JSONResponse(status_code=503, content={"error": "unavailable"})
+            return await _call_external(dispatcher, tool_name, payload, request)
+
         route = dispatcher.get_route(tool_name)
         if route is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Tool '{tool_name}' not found. "
-                       f"Available: {', '.join(sorted(dispatcher.routes.keys()))}",
-            )
+            # AC-ETDI-1.0.452: coarse, naming no tool — neither the one asked for nor the catalogue (GET / lists names)
+            return JSONResponse(status_code=404, content={"error": "not_found"})
 
         # Preflight dependency-state check: diagnostics only
         if diagnostics:
             try:
-                await preflight_check(tool_name, Settings())
+                await _preflight_after_wake(dispatcher, tool_name)
             except RuntimeError as e:
                 raise HTTPException(status_code=503, detail=str(e)) from e
 
@@ -203,10 +278,9 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             }
 
         try:
-            result = await dispatcher.dispatch(
+            result = await dispatcher.dispatch(   # AC-ETDI-1.0.465: the route's declared method
                 tool_name=tool_name,
                 payload=payload,
-                method="POST",
             )
         except Exception as exc:
             logger.exception("Tool dispatch failed for %s", tool_name)
@@ -215,11 +289,16 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
                 detail=f"Tool '{tool_name}' dispatch failed: {exc}",
             ) from exc
 
-        return {
+        request.state.audit_status_code = result.status_code   # AC-ETDI-1.0.451: audit the backend's real outcome
+        request.state.audit_input = payload   # AC-ETDI-1.0.481: a full entry's arguments (secret values redacted)
+        request.state.audit_result = result.body   # and its result body, which decides an empty call
+        wrapper = {
             "tool": tool_name,
             "status_code": result.status_code,
             "body": result.body,
             "elapsed_ms": result.elapsed_ms,
         }
+        # AC-ETDI-1.0.465: a backend error answers with its own status, never a 200 wrapper around it
+        return JSONResponse(status_code=result.status_code if result.status_code >= 400 else 200, content=wrapper)
 
     return router

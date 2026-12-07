@@ -18,7 +18,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -39,6 +39,9 @@ AUTO_START_MAX_CONSECUTIVE_FAILURES = 3
 AUTO_START_COOLDOWN_SECS = 300.0
 
 logger = logging.getLogger(__name__)
+
+# USS-RS's switch for its internal view (BEH-11.11 step 6); see ToolDispatcher.admin.
+_INCLUDE_INTERNAL = "include_internal"
 
 # Lifecycle daemon activity-report endpoint. Every successful dispatch
 # POSTs here so the Rust ServiceRegistry transitions the target service
@@ -73,11 +76,17 @@ class DispatchRoute:
         base_url: Backend service origin (e.g. ``http://localhost:8081``).
         path:     API path on that service  (e.g. ``/v1/search``).
         timeout:  Per-tool timeout in seconds (default 30).
+        method:   The backend route's HTTP method (default ``POST``).
     """
 
     base_url: str
     path: str
     timeout: float | None = SLA_TIMEOUT
+    # AC-ETDI-1.0.465: the backend route's own HTTP method; dispatch uses it when the caller names none
+    method: str = "POST"
+    # Payload keys the backend reads from the query string, not the body: {payload key: query parameter}. USS-RS
+    # POST /v1/embed reads only ``?q=`` (routes/embed.rs), so uss_embed's ``text`` goes out as ``q``.
+    query_from_payload: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -140,12 +149,9 @@ _TOOL_SERVICE_NAMES: dict[str, str] = {
     # Additional audit-service tools (AEI phase 7 + VRE)
     "audit_quality_scan": make_service_key("audit-service"),
     "audit_codebase_scan": make_service_key("audit-service"),
-    # WBS-F7: Foundation search (scientific / theoretical layer) — routes to Rust
-    "foundation_search": make_service_key("semantic-search"),
     "find_code_pattern": make_service_key("semantic-search"),
     # unified-search-rs native tools
     "uss_ring_search": make_service_key("semantic-search"),
-    "uss_scientific_search": make_service_key("semantic-search"),
     "uss_embed": make_service_key("semantic-search"),
     "uss_hydrate": make_service_key("semantic-search"),
     "uss_fitness_evaluate": make_service_key("semantic-search"),
@@ -217,8 +223,8 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             base_url=settings.SEMANTIC_SEARCH_URL,
             path=_HYBRID,
         ),
-        # diagram_search: CLIP 512-dim encoder is wired in unified-search-rs; routes to
-        # /v1/search/hybrid with collection="ascii_diagrams" handled server-side.
+        # diagram_search: USS-RS /v1/search/hybrid with collection="ascii_diagrams"; USS-RS encodes the query with
+        # the COS embedding profile, the space V016 seeds diagrams in (ETDI BEH-08.03 step 2, OQ#82 (B)).
         "diagram_search": DispatchRoute(
             base_url=settings.SEMANTIC_SEARCH_URL,
             path="/v1/search/hybrid",
@@ -250,6 +256,7 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "a2a_get_task": DispatchRoute(
             base_url=settings.AI_AGENTS_URL,
             path="/a2a/v1/tasks",  # /{task_id} appended at dispatch time
+            method="GET",
         ),
         "a2a_cancel_task": DispatchRoute(
             base_url=settings.AI_AGENTS_URL,
@@ -343,12 +350,6 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             path="/v1/audit/scan",
             timeout=600.0,
         ),
-        # WBS-F7: Foundation search — Rust /v1/search/foundation degrades gracefully
-        # when foundation_bridge / foundation_<domain> collections are not yet seeded.
-        "foundation_search": DispatchRoute(
-            base_url=settings.SEMANTIC_SEARCH_URL,
-            path="/v1/search/foundation",
-        ),
         # Item 36: inference-service-cpp (HWC F2, P0)
         "inference": DispatchRoute(
             base_url=settings.INFERENCE_SERVICE_URL,
@@ -370,6 +371,7 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "cms_get_metrics": DispatchRoute(
             base_url=settings.CONTEXT_MANAGEMENT_URL,
             path="/v1/context/metrics",
+            method="GET",
         ),
         "cms_validate": DispatchRoute(
             base_url=settings.CONTEXT_MANAGEMENT_URL,
@@ -439,19 +441,18 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "sa_get_fitness_functions": DispatchRoute(
             base_url=settings.STRUCT_ANALYZER_URL,
             path="/v1/fitness/functions",
+            method="GET",
         ),
         # ── Pending: unified-search-rs (Rust :8089) ────────────────────
         "uss_ring_search": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/search/rings",
-        ),
-        "uss_scientific_search": DispatchRoute(
-            base_url=settings.UNIFIED_SEARCH_RS_URL,
-            path="/v1/search/scientific",
+            method="GET",
         ),
         "uss_embed": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/embed",
+            query_from_payload={"text": "q"},
         ),
         "uss_hydrate": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
@@ -577,8 +578,13 @@ class ToolDispatcher:
     # HTTP status codes that are safe to retry
     _RETRYABLE_STATUS_CODES = frozenset({502, 503, 504, 429})
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, admin: bool = False) -> None:
         self._settings = settings
+        # The Admin MCP Service returns the full internal shape (user decision 2026-11-29, B1 (a) v0.275), so its
+        # dispatcher asks USS-RS for the internal view: ``include_internal=true`` as a query parameter on every
+        # USS-RS request (BEH-11.11 step 6). Anything built without admin=True (the Phase 2 Client-side seed) never
+        # sends it and drops a caller's own.
+        self.admin = admin
         self.routes: dict[str, DispatchRoute] = _build_routes(settings)
         # Connection pool: one AsyncClient per unique backend base_url
         self._clients: dict[str, httpx.AsyncClient] = {}
@@ -636,12 +642,34 @@ class ToolDispatcher:
         payload: dict,
         timeout: float | None,
         extra_headers: dict | None = None,
+        query: dict | None = None,
     ) -> httpx.Response:
-        """Send a single HTTP request (GET or POST)."""
+        """Send a single HTTP request (GET or POST). ``query`` is added to the query string either way."""
         headers = extra_headers or None
         if method.upper() == "GET":
-            return await client.get(url, params=payload or None, timeout=timeout, headers=headers)
-        return await client.post(url, json=payload, timeout=timeout, headers=headers)
+            params = {**(payload or {}), **(query or {})}
+            return await client.get(url, params=params or None, timeout=timeout, headers=headers)
+        return await client.post(url, json=payload, params=query or None, timeout=timeout, headers=headers)
+
+    @staticmethod
+    def _query_from_payload(route: DispatchRoute, payload: dict, query: dict | None) -> tuple[dict, dict | None]:
+        """Move the route's query-string keys out of the payload (renamed), keeping any query already built."""
+        if not route.query_from_payload or not isinstance(payload, dict):
+            return payload, query
+        moved = {name: payload[key] for key, name in route.query_from_payload.items() if key in payload}
+        if not moved:
+            return payload, query
+        rest = {k: v for k, v in payload.items() if k not in route.query_from_payload}
+        return rest, {**(query or {}), **moved}
+
+    def _internal_view(self, route: DispatchRoute, payload: dict) -> tuple[dict, dict | None]:
+        """The payload without any caller-set ``include_internal``, plus the query that asks USS-RS for its internal
+        view — Admin dispatcher and USS-RS routes only (SAS, COS and audit-service have no such switch)."""
+        if isinstance(payload, dict) and _INCLUDE_INTERNAL in payload:
+            payload = {k: v for k, v in payload.items() if k != _INCLUDE_INTERNAL}
+        if self.admin and route.base_url == self._settings.SEMANTIC_SEARCH_URL:
+            return payload, {_INCLUDE_INTERNAL: "true"}
+        return payload, None
 
     async def _retry_delay(
         self,
@@ -770,7 +798,7 @@ class ToolDispatcher:
         tool_name: str,
         payload: dict,
         *,
-        method: str = "POST",
+        method: str | None = None,
         path_override: str | None = None,
         request_headers: dict | None = None,
     ) -> DispatchResult:
@@ -782,7 +810,7 @@ class ToolDispatcher:
         Args:
             tool_name: Registered tool name from the route table.
             payload: JSON-serializable request body (ignored for GET).
-            method: HTTP method — ``"POST"`` (default) or ``"GET"``.
+            method: HTTP method — ``"POST"`` or ``"GET"``; None (default) uses the route's declared method.
             path_override: If given, replaces the route's default path.
 
         Returns:
@@ -807,9 +835,12 @@ class ToolDispatcher:
         route = self.get_route(tool_name)
         if route is None:
             raise ValueError(f"Unknown tool: {tool_name}")
+        method = method or route.method   # AC-ETDI-1.0.465: the route's declared method unless the caller names one
 
         path = path_override or route.path
         url = f"{route.base_url}{path}"
+        payload, query = self._internal_view(route, payload)
+        payload, query = self._query_from_payload(route, payload, query)
         client = self._get_client(route.base_url)
         cb = self._cb_registry.get(str(service_name))
 
@@ -851,6 +882,7 @@ class ToolDispatcher:
                     attempt,
                     attempts,
                     extra_headers=extra_headers,
+                    query=query,
                 )
                 if result is not None:
                     # P1-06: Increment tool calls counter on successful dispatch
@@ -881,6 +913,7 @@ class ToolDispatcher:
                     client, cb, method, url, payload, route,
                     tool_name, service_name, 0, 1,
                     extra_headers=extra_headers,
+                    query=query,
                 )
             except (BackendUnavailableError, ToolTimeoutError):
                 TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status="error").inc()
@@ -909,12 +942,13 @@ class ToolDispatcher:
         attempt: int,
         attempts: int,
         extra_headers: dict | None = None,
+        query: dict | None = None,
     ) -> DispatchResult | None:
         """Execute a single dispatch attempt; return result or None to retry."""
         start = time.monotonic()
         try:
             response = await self._send_request(
-                client, method, url, payload, route.timeout, extra_headers=extra_headers
+                client, method, url, payload, route.timeout, extra_headers=extra_headers, query=query
             )
             elapsed_ms = (time.monotonic() - start) * 1000
 
@@ -983,7 +1017,7 @@ class ToolDispatcher:
         tool_name: str,
         payload: dict,
         *,
-        method: str = "POST",
+        method: str | None = None,
         params: dict | None = None,
     ):
         """Dispatch and yield raw SSE lines from a streaming backend response.
@@ -997,6 +1031,7 @@ class ToolDispatcher:
         route = self.get_route(tool_name)
         if route is None:
             raise ValueError(f"Unknown tool: {tool_name}")
+        method = method or route.method   # AC-ETDI-1.0.465
 
         url = f"{route.base_url}{route.path}"
         service_name = _TOOL_SERVICE_NAMES.get(tool_name, tool_name)

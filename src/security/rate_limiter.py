@@ -20,9 +20,6 @@ _logger = logging.getLogger("mcp_gateway.security")
 # Paths excluded from rate limiting
 _EXCLUDED_PATHS: set[str] = {"/health", "/health/"}
 
-# SSE/streaming paths incompatible with BaseHTTPMiddleware (breaks streaming)
-_SSE_PREFIX: str = "/mcp"
-
 # Window duration in seconds (1 minute)
 _WINDOW_SECONDS: int = 60
 
@@ -45,7 +42,9 @@ class RateLimitMiddleware:
             return
 
         path = scope.get("path", "")
-        if path in _EXCLUDED_PATHS or path.startswith(_SSE_PREFIX):
+        # The MCP route (/mcp: the SSE stream plus each tool-call POST) is counted like every other route; this
+        # middleware is raw ASGI, so streaming is unaffected (ETDI v0.248 BEH-11.11 step 10).
+        if path in _EXCLUDED_PATHS:
             await self.app(scope, receive, send)
             return
 
@@ -108,7 +107,8 @@ class RateLimitMiddleware:
     def _extract_tenant(scope: dict) -> str:
         """Extract tenant identifier from scope.
 
-        Priority: X-Tenant-ID header > authenticated user > client IP.
+        Priority: X-Tenant-ID header > the authenticated token's ``sub`` > client IP (ETDI AC-ETDI-1.0.427; tenancy
+        itself is deferred, §9 OQ#63). The dev-mode anonymous user keeps the per-IP bucket.
         """
         header_dict = {name.lower(): value for name, value in scope.get("headers", [])}
 
@@ -116,9 +116,12 @@ class RateLimitMiddleware:
         if tenant:
             return tenant.decode()
 
-        auth = getattr(scope.get("state"), "auth", None)
-        if auth and hasattr(auth, "tenant_id") and auth.tenant_id:
-            return auth.tenant_id
+        # Starlette keeps request.state in scope["state"] as a dict (OIDCAuthMiddleware sets request.state.auth)
+        state = scope.get("state")
+        auth = state.get("auth") if isinstance(state, dict) else getattr(state, "auth", None)
+        sub = getattr(auth, "sub", "")
+        if sub and sub != "anonymous":
+            return f"sub:{sub}"
 
         client = scope.get("client")
         return client[0] if client else "unknown"

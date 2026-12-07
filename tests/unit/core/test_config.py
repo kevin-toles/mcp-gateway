@@ -135,11 +135,32 @@ class TestSettingsOIDC:
         settings = Settings()
         assert settings.OIDC_AUDIENCE == "ai-platform-tools"
 
-    def test_auth_enabled_default_false(self):
+    # ETDI-1.0.1748 (AC-ETDI-1.0.438), BEH-11.11 step 8 (v0.257): "mcp-gateway authentication is on unless dev turns it
+    # off explicitly (§7 `AUTH_ENABLED`, … user 2026-11-29: "(b). Forgetting should fail safe.")". The AC's test: "with
+    # no AUTH_ENABLED set an anonymous call is refused". (Was test_auth_enabled_default_false.)
+    def test_auth_enabled_defaults_true(self, monkeypatch):
+        monkeypatch.delenv("MCP_GATEWAY_AUTH_ENABLED", raising=False)
         from src.core.config import Settings
 
-        settings = Settings()
-        assert settings.AUTH_ENABLED is False
+        assert Settings().AUTH_ENABLED is True
+
+    def test_with_no_auth_setting_an_anonymous_mcp_call_is_refused(self, monkeypatch):
+        monkeypatch.delenv("MCP_GATEWAY_AUTH_ENABLED", raising=False)
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from src.core.config import Settings
+        from src.security.authn import OIDCAuthMiddleware
+
+        app = FastAPI()
+        app.add_middleware(OIDCAuthMiddleware, settings=Settings())
+
+        @app.post("/mcp/messages/")
+        async def messages():
+            return {"ok": True}
+
+        resp = TestClient(app, raise_server_exceptions=False).post("/mcp/messages/?session_id=abc", json={})
+        assert resp.status_code == 401
 
 
 class TestSettingsRateLimiting:

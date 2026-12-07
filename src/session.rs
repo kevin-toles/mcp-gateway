@@ -673,6 +673,9 @@ mod tests {
             in_flight_since: None,
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
+            self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         });
 
         let id = mgr.create(Some("llm-gateway")).unwrap();

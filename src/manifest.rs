@@ -67,6 +67,9 @@ pub struct ManifestService {
     /// `MAX_REQUEST_SECS_CEILING`; no fallback to `max_request_secs`). DEV-MCP-023.
     #[serde(default)]
     pub health_kill_grace_secs: Option<u64>,
+    /// ETDI BEH-12.06 step 3: a Prometheus endpoint whose work counters are read as activity (stock llama-server).
+    #[serde(default)]
+    pub activity_metrics_path: Option<String>,
 }
 
 fn default_health_path() -> String {

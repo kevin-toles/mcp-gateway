@@ -33,9 +33,6 @@ _ALLOWED_ALGORITHMS: list[str] = ["RS256", "ES256"]
 # Paths that never require authentication
 _PUBLIC_PATHS: set[str] = {"/health", "/health/"}
 
-# SSE/streaming paths incompatible with BaseHTTPMiddleware (breaks streaming)
-_SSE_PREFIX: str = "/mcp"
-
 # Required JWT claims (AC-3.5)
 _REQUIRED_CLAIMS: set[str] = {"exp", "iss", "aud", "sub", "tier"}
 
@@ -214,7 +211,7 @@ async def validate_token(
 class OIDCAuthMiddleware:
     """Starlette middleware that validates JWTs on every request.
 
-    - Excluded paths (e.g. ``/health``) bypass validation entirely.
+    - Excluded paths (``/health``) bypass validation entirely; the MCP route ``/mcp`` does not.
     - When ``AUTH_ENABLED=false``, all requests pass with an anonymous
       ``AuthenticatedUser`` attached to ``request.state.auth``.
     - Auth success/failure tracked via ``auth_metrics``.
@@ -234,8 +231,9 @@ class OIDCAuthMiddleware:
 
         path = scope.get("path", "")
 
-        # ── Public paths and SSE — always allowed ───────────────────
-        if path in _PUBLIC_PATHS or path.startswith(_SSE_PREFIX):
+        # ── Public paths — always allowed. The MCP route (/mcp) is authenticated like every other route: this
+        # middleware is raw ASGI (no BaseHTTPMiddleware buffering), so an authenticated SSE stream still streams.
+        if path in _PUBLIC_PATHS:
             await self.app(scope, receive, send)
             return
 

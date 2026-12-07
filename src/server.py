@@ -51,7 +51,6 @@ from src.tools import (
     enrich_book_metadata,
     extract_book_metadata,
     find_code_pattern,
-    foundation_search,
     generate_taxonomy,
     graph_query,
     graph_traverse,
@@ -85,7 +84,6 @@ from src.tools import (
     uss_graph_traverse,
     uss_hydrate,
     uss_ring_search,
-    uss_scientific_search,
     validate_design_doc,
     validate_wbs,
     sdlc_execute,
@@ -138,8 +136,6 @@ _HANDLER_FACTORIES: dict[str, Callable[..., Any]] = {
     "ask": ask.create_handler,
     "search_in": search_in.create_handler,
     "find_code_pattern": find_code_pattern.create_handler,
-    # WBS-F7: Foundation search (scientific / theoretical layer)
-    "foundation_search": foundation_search.create_handler,
     # WBS-RN: Rename normalization
     "rename_normalization": rename_normalization.create_handler,
     # Audit full codebase scan (VRE-SCAN)
@@ -171,7 +167,6 @@ _HANDLER_FACTORIES: dict[str, Callable[..., Any]] = {
     "cms_get_glossary": cms_get_glossary.create_handler,
     # ── Pending: unified-search-rs (Rust :8089) ────────────────────────
     "uss_ring_search": uss_ring_search.create_handler,
-    "uss_scientific_search": uss_scientific_search.create_handler,
     "uss_embed": uss_embed.create_handler,
     "uss_hydrate": uss_hydrate.create_handler,
     "uss_fitness_evaluate": uss_fitness_evaluate.create_handler,
@@ -207,9 +202,12 @@ def create_mcp_server(
     Returns:
         A configured ``FastMCP`` instance ready for SSE/HTTP transport.
     """
+    from src.security.tool_errors import validation_error_middleware
+
     mcp = FastMCP(
         name="mcp-gateway",
     )
+    mcp.add_middleware(validation_error_middleware())   # AC-ETDI-1.0.448
 
     for tool_def in registry.list_all():
         factory = _HANDLER_FACTORIES.get(tool_def.name)

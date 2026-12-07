@@ -12,6 +12,7 @@ Use this tool when:
 
 from src.models.schemas import KnowledgeRefineInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import tool_errors
 from src.tools._resolvers import SHELF_GRANULARITY, granularity_for
 from src.tool_dispatcher import ToolDispatcher
 
@@ -21,6 +22,7 @@ TOOL_NAME = "knowledge_refine"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def knowledge_refine(
         query: str,
         collection: str = "chapters",
@@ -46,7 +48,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             limit: Maximum results (1-20, default 5).
             bloom_tier_filter: Filter chapters by Bloom cognitive tier (0-6).
                 E.g., [0, 1, 2] for Foundational/Comprehension tiers.
-            quality_tier_filter: Filter code_chunks by CRE tier (1=flagship,
+            quality_tier_filter: Filter code examples by quality tier (1=flagship,
                 2=standard, 3=supplemental).
             mmr_rerank: Apply MMR diversity reranking (default True).
         """
@@ -65,7 +67,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": validated.limit,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
             "mmr_rerank": validated.mmr_rerank,
         }
         granularity = granularity_for(collection, SHELF_GRANULARITY)
@@ -76,6 +77,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         if validated.quality_tier_filter is not None:
             payload["quality_tier_filter"] = validated.quality_tier_filter
         result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return knowledge_refine

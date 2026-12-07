@@ -10,12 +10,28 @@ _DESC_MAX_ALIAS = "Max results (alias for top_k)"
 _DESC_MAX_ALIAS_LIMIT = "Max results (alias for limit)"
 _ERR_TOPK_LIMIT = "Cannot specify both top_k and limit with different values"
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.security.cypher_validator import CypherValidationError, validate_cypher
 from src.security.input_validators import sanitize_string
+
+
+class SearchStatus(BaseModel):
+    """The two required top-level words of every search response (ETDI OQ#94, AC-ETDI-1.0.495, v0.366). They are the
+    only visible status: which collection failed stays internal (CANON)."""
+
+    execution_status: Literal["complete", "partial"]
+    retrieval_outcome: Literal["results", "no_results"]
+
+
+def _refuse_expansion(value: bool) -> bool:
+    """Taxonomy query expansion is retired (ETDI OQ#81, AC-ETDI-1.0.496): a request for it is refused with a clear
+    error, never silently ignored. USS-RS rejects the field, so the gateway never forwards it."""
+    if value:
+        raise ValueError("expand_taxonomy is retired: taxonomy query expansion is no longer available")
+    return value
 
 
 class HealthResponse(BaseModel):
@@ -114,11 +130,13 @@ class HybridSearchInput(BaseModel):
         le=1.0,
         description="MMR lambda: 0.0=maximum diversity, 1.0=maximum relevance (only used when mmr_rerank=True)",
     )
-    # ── Taxonomy query expansion (TXS6) ───────────────────────────────────
+    # ── Taxonomy query expansion: retired (ETDI OQ#81, AC-ETDI-1.0.496) ────
     expand_taxonomy: bool = Field(
         default=False,
-        description="Expand query using Neo4j SIMILAR_TO relationships between TaxonomyConcept nodes",
+        description="Retired: taxonomy query expansion is no longer available; true is refused",
     )
+
+    _retired_expansion = field_validator("expand_taxonomy")(lambda cls, v: _refuse_expansion(v))
     # ── Custom traversal / domain focus ───────────────────────────────────
     focus_areas: list[str] | None = Field(
         default=None,
@@ -197,7 +215,7 @@ class HybridSearchInput(BaseModel):
 
 
 class GraphTraverseInput(BaseModel):
-    """Input for graph_traverse tool — BFS + optional MMR graph traversal."""
+    """Input for graph_traverse tool — breadth-first traversal from one start node (USS-RS /v1/graph/traverse)."""
 
     start_nodes: list[str] = Field(
         ...,
@@ -206,7 +224,7 @@ class GraphTraverseInput(BaseModel):
     )
     relationship_types: list[str] | None = Field(
         default=None,
-        description="Relationship types to follow (e.g. ['SIMILAR_TO', 'REQUIRES']); None = all types",
+        description="Relationship types to follow (e.g. ['SIMILAR_TO', 'PREREQUISITE_OF_CHAPTER']); None = all types",
     )
     max_depth: int = Field(
         default=3,
@@ -219,16 +237,6 @@ class GraphTraverseInput(BaseModel):
         ge=1,
         le=500,
         description="Maximum number of nodes to return",
-    )
-    mmr_enabled: bool = Field(
-        default=False,
-        description="Enable MMR diversity-aware traversal (true = MMR traversal, false = basic BFS)",
-    )
-    mmr_lambda: float = Field(
-        default=0.5,
-        ge=0.0,
-        le=1.0,
-        description="MMR lambda: 0.0=maximum diversity, 1.0=maximum relevance (only used when mmr_enabled=True)",
     )
 
     @field_validator("start_nodes", mode="before")
@@ -1089,7 +1097,7 @@ class AuditQualityScanInput(BaseModel):
 
 
 class KnowledgeSearchInput(BaseModel):
-    """Input for knowledge_search — batteries-included KB search with taxonomy expansion.
+    """Input for knowledge_search — batteries-included KB search.
 
     **Parameter compatibility:** Accepts BOTH `limit` and `top_k` interchangeably
     to prevent LLM validation errors. Canonical form is `limit`.
@@ -1099,9 +1107,11 @@ class KnowledgeSearchInput(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=50, description=_DESC_MAX_RESULTS)
     top_k: int | None = Field(default=None, ge=1, le=50, description=_DESC_MAX_ALIAS_LIMIT)
     expand_taxonomy: bool = Field(
-        default=True,
-        description="Expand query via Neo4j SIMILAR_TO edges (default ON for broad KB retrieval)",
+        default=False,
+        description="Retired: taxonomy query expansion is no longer available; true is refused",
     )
+
+    _retired_expansion = field_validator("expand_taxonomy")(lambda cls, v: _refuse_expansion(v))
     mmr_rerank: bool = Field(
         default=False,
         description="Apply MMR diversity reranking across the fan-out results",
@@ -1526,20 +1536,23 @@ class InferenceInput(BaseModel):
 
 
 class USSRingSearchInput(BaseModel):
-    """Input for uss_ring_search — 6-ring concentric ANN search with MMR fusion."""
+    """Input for uss_ring_search — concentric ring search (Rings 1, 2, 3, 5; Ring 4 retired) with MMR fusion."""
 
     q: str = Field(..., min_length=1, max_length=2000)
     collection: str = Field(default="")
-    mmr_strategy: str = Field(default="")
+    # mmr_strategy retired (AC-ETDI-1.0.472, v0.296): MMR is always real cosine; USS-RS refuses the param
     # ETDI-1.0 v0.22 BEH-11.08: se (default) | theory | all; "" leaves the service default (se).
     scope: Literal["", "se", "theory", "all"] = Field(default="")
+    # ETDI §9 OQ#69 (d): code plus diagrams beside a ring search (Ring 4 retired)
+    include_code_chunks: bool = Field(default=False)
+    include_diagrams: bool = Field(default=False)
 
 
 class USSScientificSearchInput(BaseModel):
     """Input for uss_scientific_search — first-principles / theoretical retrieval.
 
-    **Parameter compatibility:** Accepts BOTH `top_k` and `limit` interchangeably
-    to prevent LLM validation errors. Canonical form is `top_k` (the backend's name).
+    **Parameter compatibility:** accepts BOTH `top_k` and `limit` (docs/migration/PARAMETER_STANDARDIZATION.md);
+    canonical form is `top_k`, the field USS-RS /v1/search/scientific reads.
     """
 
     query: str = Field(..., min_length=1, max_length=2000)
@@ -1594,10 +1607,9 @@ class USSGraphQueryInput(BaseModel):
 
 
 class USSGraphTraverseInput(BaseModel):
-    """Input for uss_graph_traverse — BFS or MMR traversal from a starting node."""
+    """Input for uss_graph_traverse — breadth-first traversal from a starting node."""
 
     start_node: str = Field(..., min_length=1)
-    strategy: str = Field(default="bfs")
     max_depth: int = Field(default=3, ge=1, le=10)
     top_k: int = Field(default=10, ge=1, le=50)
 

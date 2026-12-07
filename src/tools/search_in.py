@@ -11,6 +11,7 @@ enforcement (KB-6); enum-bounded routing signals (CRE-2).
 
 from __future__ import annotations
 
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import SHELF_GRANULARITY, granularity_for, resolve_shelf_collection
 
@@ -33,6 +34,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
                     not used — facade layer returns raw dispatcher result.
     """
 
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def search_in(
         query: str,
         source: str = "textbooks",
@@ -46,7 +48,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             query: The question or concept to search for.
             source: Knowledge shelf to search. One of:
                 - "textbooks" — book passages (default)
-                - "code" — CRE code implementation examples
+                - "code" — code implementation examples
                 - "patterns" — design pattern / anti-pattern instances
                 - "diagrams" — architecture ASCII diagrams
             max_results: Maximum number of results to return (default 5).
@@ -60,13 +62,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "mmr_rerank": True,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
         }
         granularity = granularity_for(collection, SHELF_GRANULARITY)
         if granularity:
             payload["granularity"] = granularity
 
         result = await dispatcher.dispatch("knowledge_refine", payload)
-        return result.body
+        return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return search_in

@@ -329,18 +329,23 @@ class TestToolsCallValid:
 
 class TestToolsCallResponse:
     async def test_returns_backend_body(self, mcp_server, mock_dispatcher):
+        """The Admin MCP Service returns the backend's body in its full internal shape, score included (ETDI v0.275,
+        B1 (a); before that, v0.248-v0.274, the external contract's projection)."""
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(
-            body={"results": [{"score": 0.95, "text": "match"}]},
+            body={"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}],
+                  "execution_status": "complete", "retrieval_outcome": "results"},  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
         )
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
         content_text = result.content[0].text
         body = json.loads(content_text)
-        assert body["results"][0]["score"] == 0.95
+        assert body == {"results": [{"id": "p-1", "score": 0.95, "payload": {"content": "match", "granularity": "chapter"}}],
+                        "execution_status": "complete", "retrieval_outcome": "results"}
 
     async def test_output_passes_through_sanitizer(self, mcp_server, mock_dispatcher):
-        """Phase 1: sanitizer is passthrough, data unchanged."""
-        original = {"data": "sensitive", "nested": {"key": "value"}}
+        """Phase 1: the sanitizer is passthrough, and the Admin service returns its output as it is (ETDI v0.275,
+        B1 (a))."""
+        original = {"data": "sensitive", "nested": {"key": "value"}, "execution_status": "complete", "retrieval_outcome": "results"}  # AC-ETDI-1.0.495 (v0.366): USS-RS's search bodies carry the two status words
         mock_dispatcher.dispatch.return_value = _make_dispatch_result(body=original)
         async with Client(mcp_server) as client:
             result = await client.call_tool("semantic_search", {"query": "test"})
@@ -350,8 +355,9 @@ class TestToolsCallResponse:
     async def test_dispatches_validated_payload(self, mcp_server, mock_dispatcher):
         """Handler validates input via Pydantic before dispatch.
 
-        Note: semantic_search handler renames top_k→limit and threshold→min_score
-        to match the semantic-search API naming convention.
+        Note: semantic_search handler renames top_k→limit. `threshold` is not sent: USS-RS /v1/search/hybrid has no
+        score threshold and refuses unknown fields (HybridSearchRequest deny_unknown_fields), so `min_score` made
+        every call a 422 (live 2026-11-29, after the cd8a899 rebuild).
         """
         async with Client(mcp_server) as client:
             await client.call_tool(
@@ -362,7 +368,7 @@ class TestToolsCallResponse:
         assert payload["query"] == "test"
         assert payload["collection"] == "code"
         assert payload["limit"] == 5
-        assert payload["min_score"] == 0.8
+        assert "min_score" not in payload and "threshold" not in payload
 
 
 # ── tools/call — error handling (AC-8.3) ───────────────────────────────

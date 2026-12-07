@@ -14,6 +14,7 @@ anti-patterns, or "right way / wrong way" code examples.
 
 from src.models.schemas import PatternSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "pattern_search"
@@ -32,6 +33,7 @@ _PATTERN_COLLECTION_MAP: dict[str, str] = {
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def pattern_search(
         query: str,
         pattern_type: str = "all",
@@ -48,9 +50,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             query: Pattern description or code smell to search for.
                 E.g., 'singleton pattern', 'god class', 'dependency injection'.
             pattern_type: Which pattern collection(s) to search:
-                - 'good' — code_good_patterns: canonical positive code examples
-                - 'bad'  — code_bad_patterns: 372K raw bad-code instances (rule_id, repo, file, code)
-                - 'all'  — all primary collections (broadest coverage)
+                - 'good' — canonical positive code examples
+                - 'bad'  — raw bad-code instances
+                - 'all'  — every pattern source (broadest coverage)
             limit: Maximum results (1-30, default 10).
         """
         validated = PatternSearchInput(
@@ -65,9 +67,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "limit": validated.limit,
             "include_graph": True,
             "tier_boost": True,
-            "expand_taxonomy": False,
         }
         result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return pattern_search

@@ -214,7 +214,11 @@ async fn handle(mut client: TcpStream, registry: Arc<ServiceRegistry>) {
             return;
         }
 
-        registry.record_request(service);
+        if target.self_report {
+            registry.record_self_report(service);
+        } else {
+            registry.record_request(service);
+        }
         // The reducer logs the transition (with from/to tiers) itself.
         let promoted = registry.apply_event(service, TierEvent::Activity).is_some();
 
@@ -476,6 +480,8 @@ pub struct ActivityTarget {
     pub wait: bool,
     /// Startup-test probe: verify the service starts, record no use, leave it stopped.
     pub probe: bool,
+    /// `source=self`: the service reports its own inbound request (ETDI BEH-12.06).
+    pub self_report: bool,
     pub timeout: Duration,
 }
 
@@ -488,12 +494,14 @@ pub fn parse_activity_target(path: &str) -> Option<ActivityTarget> {
     }
     let mut wait = false;
     let mut probe = false;
+    let mut self_report = false;
     let mut timeout_secs = ACTIVITY_WAIT_DEFAULT_SECS;
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         match key {
             "wait" => wait = matches!(value, "true" | "1" | ""),
             "probe" => probe = matches!(value, "true" | "1" | ""),
+            "source" => self_report = value == "self",
             "timeout_secs" => {
                 if let Ok(v) = value.parse::<u64>() {
                     timeout_secs = v.min(ACTIVITY_WAIT_MAX_SECS);
@@ -506,6 +514,7 @@ pub fn parse_activity_target(path: &str) -> Option<ActivityTarget> {
         service: service.to_string(),
         wait: wait || probe,
         probe,
+        self_report,
         timeout: Duration::from_secs(timeout_secs),
     })
 }
@@ -543,6 +552,9 @@ mod status_tests {
             in_flight_since: None,
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
+            self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         }
     }
 
@@ -630,6 +642,15 @@ mod status_tests {
     fn activity_target_rejects_missing_service() {
         assert!(parse_activity_target("/activity/").is_none());
         assert!(parse_activity_target("/activity/?wait=true").is_none());
+    }
+
+    // ETDI BEH-12.06: the activity middleware reports `?source=self`.
+    #[test]
+    fn activity_target_source_self_is_a_self_report() {
+        let t = parse_activity_target("/activity/code-orchestrator?source=self").unwrap();
+        assert!(t.self_report && !t.wait && !t.probe);
+        assert!(!parse_activity_target("/activity/code-orchestrator").unwrap().self_report);
+        assert!(!parse_activity_target("/activity/x?source=gateway").unwrap().self_report);
     }
 
 }

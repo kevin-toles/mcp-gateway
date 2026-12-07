@@ -141,6 +141,24 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 // Already Cold — nothing more to do for this entry.
                 continue;
             }
+            // ETDI BEH-12.06 step 3: a service whose work counters are read from /metrics (stock llama-server).
+            let entry = match entry.activity_metrics_path.as_deref() {
+                Some(path) => {
+                    read_metrics_activity(&registry, &entry, path).await;
+                    registry.get(&entry.name).unwrap_or(entry)
+                }
+                None => entry,
+            };
+
+            // Request-driven lifecycle: watch a non-self-reporting service's open requests on EVERY pass, not only
+            // once it is due. A request that opened and finished while the service was not yet due was never seen, so
+            // its finish never restarted the idle clock (2026-11-30 23:11:19Z: COS stopped 635 s after book 151's
+            // start, 233 s after it finished). `held`: skip this pass's demotion.
+            let held = !entry.self_reports
+                && entry.last_request.is_some()
+                && request_in_flight(&registry, &entry).await;
+            // a finish just restarted the clock
+            let entry = registry.get(&entry.name).unwrap_or(entry);
 
             // RS-5: Hot→Warm check
             if entry.tier == ActivationTier::Hot {
@@ -155,7 +173,9 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                 };
 
                 let effective_hot_timeout = entry.hot_idle_timeout_secs.min(hot_timeout);
-                if idle_secs >= effective_hot_timeout && request_in_flight(&registry, &entry).await {
+                // ETDI BEH-12.06 step 2: a self-reporting service keeps reporting while a request is open, so the
+                // lsof open-connection rule does not apply to it.
+                if idle_secs >= effective_hot_timeout && held {
                     continue;
                 }
                 if idle_secs >= effective_hot_timeout {
@@ -187,7 +207,7 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                     };
 
                     let effective_warm_timeout = current.warm_idle_timeout_secs.min(warm_timeout);
-                    if idle_secs >= effective_warm_timeout && request_in_flight(&registry, &current).await {
+                    if idle_secs >= effective_warm_timeout && held {
                         continue;
                     }
                     if idle_secs >= effective_warm_timeout {
@@ -215,6 +235,36 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The llama-server work counter: `llamacpp:n_decode_total` (grows on every decode step while a request runs) +
+/// `prompt_tokens_total` + `tokens_predicted_total` (grow when one completes). None when none of them is present.
+pub fn llama_work_counter(body: &str) -> Option<f64> {
+    const WORK: [&str; 3] = ["llamacpp:n_decode_total", "llamacpp:prompt_tokens_total", "llamacpp:tokens_predicted_total"];
+    let mut total = None;
+    for line in body.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(name), Some(value)) = (parts.next(), parts.next()) else { continue };
+        if WORK.contains(&name) {
+            if let Ok(v) = value.parse::<f64>() {
+                *total.get_or_insert(0.0) += v;
+            }
+        }
+    }
+    total
+}
+
+/// Read the service's work counter (2 s at most); growth since the previous read is activity. A failed read changes
+/// nothing (ETDI BEH-12.06 step 3).
+async fn read_metrics_activity(registry: &ServiceRegistry, entry: &crate::registry::ServiceEntry, path: &str) {
+    let url = format!("http://127.0.0.1:{}{}", entry.port, path);
+    let Ok(resp) = reqwest::Client::new().get(&url).timeout(Duration::from_secs(2)).send().await else { return };
+    let Ok(body) = resp.text().await else { return };
+    if let Some(work) = llama_work_counter(&body) {
+        if registry.note_metrics_work(&entry.name, work) {
+            tracing::info!(service = %entry.name, work = work, "work counters grew — activity");
         }
     }
 }
@@ -906,6 +956,19 @@ mod tests {
     use std::collections::VecDeque;
     use std::time::Instant;
 
+    /// Wait (at most 10 s) for the idle monitor to move `name` to `tier`. Before demoting, the monitor's pass may run
+    /// lsof (about 0.14 s on the dev Mac, more under load), so a test that expects a demotion waits for it instead of
+    /// sleeping a fixed 150 ms; the assertion that follows still decides the test.
+    async fn wait_for_tier(registry: &ServiceRegistry, name: &str, tier: ActivationTier) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if registry.get(name).is_some_and(|e| e.tier == tier) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     fn make_entry(name: &str, port: u16, tier: ActivationTier) -> ServiceEntry {
         ServiceEntry {
             name: name.to_string(),
@@ -933,6 +996,9 @@ mod tests {
             in_flight_since: None,
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
+            self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         }
     }
 
@@ -1002,7 +1068,7 @@ mod tests {
         });
 
         // Give it one tick interval to run
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "hot-svc", ActivationTier::Warm).await;
 
         // Check: hot-svc should now be Warm
         let svc = registry.get("hot-svc").unwrap();
@@ -1030,7 +1096,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("warm-svc").unwrap();
         assert_eq!(
@@ -1060,7 +1126,7 @@ mod tests {
         // With both timeouts = 0, the monitor transitions Hot→Warm→Cold in a
         // single tick (the Warm→Cold check re-fetches the entry after the
         // Hot→Warm update). So the entry should land at Cold immediately.
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        wait_for_tier(&registry, "two-stage", ActivationTier::Cold).await;
         let svc = registry.get("two-stage").unwrap();
         assert_eq!(
             svc.tier,
@@ -1239,6 +1305,202 @@ mod tests {
         drop(listener);
     }
 
+    // 2026-11-30 23:11:19Z, COS step 6: book 151's extract-book ran 23:00:44 → 23:07:26 (about 400 s, under hot_idle
+    // 600 s), then HWC measured 635 s idle — from the request's START — and stopped COS. The monitor looked for an
+    // open request only once idle reached the timeout, so a request that opened and finished inside that window was
+    // never seen and its finish never restarted the clock. Design: "open request finished — idle clock restarts now".
+    // A request that finishes at t keeps the service from idling before t + hot_idle, however long before t it began.
+    #[tokio::test]
+    #[serial]
+    async fn test_request_finished_before_the_timeout_restarts_the_idle_clock() {
+        let (port, listener, conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("cos-like", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        // the request's start, its one /activity call: 300 s ago, still under hot_idle
+        entry.last_request = Some(Instant::now() - Duration::from_secs(300));
+        registry.register(entry);
+
+        // A pass while the request is open and the service is not yet due: the open request must be noticed.
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+        drop(conn);
+        drop(listener);
+
+        // The request has finished; the clock, still counted from its start, is now past hot_idle (635 s live).
+        let start = Instant::now() - Duration::from_secs(635);
+        let mut later = registry.get("cos-like").unwrap();
+        later.last_request = Some(start);
+        registry.register(later);
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("cos-like").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot, "a request that just finished must not leave its service idled");
+        assert!(svc.last_request.unwrap() > start, "the idle clock restarts from the request's finish");
+        assert!(svc.in_flight_since.is_none(), "the finished request is forgotten");
+    }
+
+    // ETDI BEH-12.06 step 2 (WBS .1593 RED / .1594 GREEN): "The HWC shim … drops the lsof open-connection idle rule for
+    // a service that self-reports; services that do not self-report keep it". A self-reporter re-reports every 30 s
+    // while a request is open and younger than max_request_secs (step 1), so an open connection alone — an idle pooled
+    // one (SCE-12.06.01: "the open connection alone does not keep it up") or a stuck one — is not activity.
+    #[tokio::test]
+    async fn test_a_self_reporting_service_idles_even_with_an_open_connection() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("self-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 0;
+        entry.warm_idle_timeout_secs = 0;
+        entry.max_request_secs = 600;
+        entry.last_request = Some(Instant::now() - Duration::from_secs(1850));
+        entry.self_reports = true;                                   // its last self-report was 1,850 s ago
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("self-svc").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Cold, "the lsof rule no longer holds a self-reporting service up");
+        assert!(svc.in_flight_since.is_none(), "no open-connection clock is kept for a self-reporter");
+    }
+
+    // SC-12.06.01.A: a self-reporting service serving direct requests is not idled — its own reports keep it up.
+    #[tokio::test]
+    async fn test_a_self_reporting_service_with_recent_reports_stays_hot() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("busy-self-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        registry.register(entry);
+        registry.record_self_report("busy-self-svc");               // a report 0 s ago
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("busy-self-svc").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot);
+        assert!(svc.self_reports);
+        drop(listener);
+    }
+
+    // ETDI BEH-12.06 step 3 (WBS .1597 RED / .1598 GREEN): "a reader of llama-server's `/metrics`" — stock
+    // llama-server cannot carry the middleware, so the shim reads its work counters (n_decode_total grows on every decode
+    // step while a request runs; prompt_tokens_total / tokens_predicted_total when one completes). Growth since the
+    // previous pass is activity; health checks and the shim's own /metrics reads never move them.
+    const LLAMA_METRICS: &str = "# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed.\n\
+# TYPE llamacpp:prompt_tokens_total counter\n\
+llamacpp:prompt_tokens_total 120\n\
+llamacpp:prompt_seconds_total 1.5\n\
+llamacpp:tokens_predicted_total 34\n\
+llamacpp:n_decode_total 40\n\
+llamacpp:requests_processing 0\n";
+
+    #[test]
+    fn test_llama_metrics_work_counter_sums_the_work_counters() {
+        assert_eq!(llama_work_counter(LLAMA_METRICS), Some(194.0));
+        assert_eq!(llama_work_counter("llamacpp:requests_processing 1\n"), None, "no work counter → None");
+        assert_eq!(llama_work_counter("<html>404</html>"), None);
+    }
+
+    /// A one-route HTTP server answering GET /metrics; `grow` adds that much work per answer.
+    async fn metrics_server(grow: f64) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut work = 100.0_f64;
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else { return };
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                work += grow;
+                let body = format!("llamacpp:n_decode_total {work}\nllamacpp:requests_processing 0\n");
+                let _ = s
+                    .write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes())
+                    .await;
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn test_growing_llama_work_counters_are_activity() {
+        let port = metrics_server(5.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-busy", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        let stale = Instant::now() - Duration::from_secs(590);
+        entry.last_request = Some(stale);
+        entry.metrics_work_seen = Some(1.0);                          // the previous pass saw less work
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("llama-busy").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Hot);
+        assert!(svc.last_request.unwrap() > stale, "work since the last pass is activity");
+        assert!(svc.self_reports, "a service whose work is read from /metrics is not held up by the lsof rule");
+    }
+
+    #[tokio::test]
+    async fn test_unchanged_llama_work_counters_are_not_activity() {
+        let port = metrics_server(0.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-idle", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        entry.last_request = Some(Instant::now() - Duration::from_secs(650));
+        entry.metrics_work_seen = Some(100.0);                        // same work as now: only probes since
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        assert_eq!(registry.get("llama-idle").unwrap().tier, ActivationTier::Cold, "probes alone never keep it up");
+    }
+
+    #[tokio::test]
+    async fn test_the_first_llama_read_is_a_baseline_not_activity() {
+        let port = metrics_server(0.0).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("llama-new", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 600;
+        entry.activity_metrics_path = Some("/metrics".to_string());
+        let stale = Instant::now() - Duration::from_secs(100);
+        entry.last_request = Some(stale);
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+
+        let svc = registry.get("llama-new").unwrap();
+        assert_eq!(svc.last_request, Some(stale));
+        assert_eq!(svc.metrics_work_seen, Some(100.0));
+    }
+
+    // Services that do not self-report keep the rule: an open connection under max_request_secs still blocks demotion.
+    #[tokio::test]
+    async fn test_a_service_that_does_not_self_report_keeps_the_open_connection_rule() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = make_entry("plain-svc", port, ActivationTier::Hot);
+        entry.hot_idle_timeout_secs = 0;
+        entry.warm_idle_timeout_secs = 0;
+        entry.max_request_secs = 600;
+        entry.last_request = Some(Instant::now() - Duration::from_secs(1850));
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("plain-svc").unwrap();
+        assert!(!svc.self_reports);
+        assert_eq!(svc.tier, ActivationTier::Hot, "the lsof rule still protects a non-self-reporter");
+    }
+
     // With no open request and none seen before, demotion is unchanged.
     #[tokio::test]
     async fn test_no_open_request_demotes_as_before() {
@@ -1289,7 +1551,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "env-hot-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("env-hot-svc").unwrap();
         assert_eq!(
@@ -1321,7 +1583,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "env-warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("env-warm-svc").unwrap();
         assert_eq!(
@@ -1356,7 +1618,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "default-hot-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("default-hot-svc").unwrap();
         assert_eq!(
@@ -1390,7 +1652,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "default-warm-svc", ActivationTier::Cold).await;
 
         let svc = registry.get("default-warm-svc").unwrap();
         assert_eq!(
@@ -1474,7 +1736,7 @@ mod tests {
             shim_idle_monitor(reg_clone).await;
         });
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        wait_for_tier(&registry, "no-traffic-svc", ActivationTier::Warm).await;
 
         let svc = registry.get("no-traffic-svc").unwrap();
         assert_eq!(
@@ -1778,10 +2040,7 @@ mod tests {
                 let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response).await;
             }
         });
-        let entry_port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let entry_port = crate::test_ports::free_port();
 
         let registry = Arc::new(ServiceRegistry::new());
         let mut entry = make_entry("act-spawn-svc", entry_port, ActivationTier::Hot);
@@ -1837,12 +2096,8 @@ mod tests {
             }
         });
 
-        // Get a separate free port for the entry — immediately drop the
-        // listener so the port is available for the spawned process
-        let entry_port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A separate free port for the entry, for the spawned process
+        let entry_port = crate::test_ports::free_port();
 
         let registry = Arc::new(ServiceRegistry::new());
         let mut entry = make_entry("gap5-hot-svc", entry_port, ActivationTier::Warm);
@@ -2309,10 +2564,7 @@ mod tests {
     // every service but treats a stopped Cold Native service as expected.
 
     async fn spawn_listener() -> (u16, tokio::process::Child) {
-        let port = {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let port = crate::test_ports::free_port();
         let script = format!(
             "import socket,time\ns=socket.socket()\ns.bind(('127.0.0.1',{}))\ns.listen(5)\ntime.sleep(60)",
             port
@@ -2374,7 +2626,7 @@ mod tests {
 
         let reg = registry.clone();
         let handle = tokio::spawn(async move { shim_idle_monitor(reg).await });
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        wait_for_tier(&registry, "auto-warm", ActivationTier::Cold).await;
         handle.abort();
         let still_bound = crate::spawn::is_port_bound(port).await;
         let _ = child.kill().await;
@@ -2430,8 +2682,7 @@ mod tests {
     }
 
     async fn free_port() -> u16 {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        l.local_addr().unwrap().port()
+        crate::test_ports::free_port()
     }
 
     fn native_entry(name: &str, port: u16, spawn_cmd: String) -> ServiceEntry {

@@ -43,7 +43,8 @@ port = 8087
 tier = "hot"
 runtime = "auto"
 min_tier = "warm"
-spawn = "cd ${POC_ROOT}/mcp-gateway && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087"
+# dev turns authentication off explicitly; the gateway default is on (AC-ETDI-1.0.438, v0.257)
+spawn = "cd ${POC_ROOT}/mcp-gateway && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && MCP_GATEWAY_AUTH_ENABLED=false .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087"
 
 [services.semantic-search]
 port = 8081
@@ -66,10 +67,13 @@ port = 8083
 tier = "warm"
 runtime = "native"
 # Model-heavy: release memory fast — 10 min Hot, then straight to Cold (no Warm hold).
+# CODE_LINE_MODEL_DIR (ETDI §7, required, no default): the verified code-detection bundle (BEH-01.12 step 6);
+# docker-compose.platform.yml binds the same folder read-only (tests/unit/test_cos_required_settings_parity.py).
+# Double quotes only: HWC wraps the spawn in sh -c '...', so a single quote here ends the wrapper (COS exits 0 at spawn).
 hot_idle_secs = 600
 warm_idle_secs = 0
 ready_path = "/ready"
-spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
+spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
 
 [services.audit-service]
 port = 8084
@@ -89,6 +93,10 @@ warm_idle_secs = 0
 # its /health is the readiness probe (503 while the model loads, 200 when ready).
 # The /ready in src/http_server.cpp belongs to the custom server, which is not run.
 ready_path = "/health"
+# Stock llama-server cannot report its own requests (ETDI BEH-12.06 step 3): the idle monitor reads its work
+# counters (llamacpp:n_decode_total + prompt_tokens_total + tokens_predicted_total; run_native.sh passes --metrics)
+# and counts growth as activity. Health checks and these reads never move them.
+activity_metrics_path = "/metrics"
 spawn = "cd ${POC_ROOT}/inference-service-cpp && ./run_native.sh"
 
 [services.context-management-service]

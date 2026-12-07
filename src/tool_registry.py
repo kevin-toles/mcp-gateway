@@ -47,7 +47,6 @@ from src.models.schemas import (
     EnrichBookMetadataInput,
     ExtractBookMetadataInput,
     FindCodePatternInput,
-    FoundationSearchInput,
     GenerateTaxonomyInput,
     GraphQueryInput,
     GraphTraverseInput,
@@ -77,7 +76,6 @@ from src.models.schemas import (
     USSGraphTraverseInput,
     USSHydrateInput,
     USSRingSearchInput,
-    USSScientificSearchInput,
     SDLCExecuteInput,
     ValidateDesignDocInput,
     ValidateWBSInput,
@@ -128,7 +126,6 @@ _INPUT_MODELS: dict[str, type[BaseModel]] = {
     # Phase 7: Quality audit (pattern compliance + anti-patterns)
     "audit_quality_scan": AuditQualityScanInput,
     # WBS-F7: Foundation search (scientific / theoretical layer)
-    "foundation_search": FoundationSearchInput,
     # MCP Facade tools (MCP-F)
     "ask": AskInput,
     "search_in": SearchInInput,
@@ -162,7 +159,6 @@ _INPUT_MODELS: dict[str, type[BaseModel]] = {
     "cms_get_glossary": CMSGetGlossaryInput,
     # Unified-Search-RS (Rust :8089) — uss_* pending tools
     "uss_ring_search": USSRingSearchInput,
-    "uss_scientific_search": USSScientificSearchInput,
     "uss_embed": USSEmbedInput,
     "uss_hydrate": USSHydrateInput,
     "uss_fitness_evaluate": USSFitnessEvaluateInput,

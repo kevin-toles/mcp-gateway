@@ -15,13 +15,13 @@ tools:
 
   # ── KB Search — INTERNAL (facade tools below are the LLM-facing path) ──────
   - name: semantic_search
-    description: "[INTERNAL] Raw Qdrant semantic vector search without taxonomy expansion or collection routing. Dispatches to unified-search-rs (:8081) /v1/search/hybrid. Use ask or knowledge_search instead."
+    description: "[INTERNAL] Raw semantic vector search without taxonomy expansion or collection routing. Use ask or knowledge_search instead."
     when_to_use: "INTERNAL ONLY. Do not call from skills or LLM workflows. Use ask for general queries, knowledge_search for broad KB retrieval."
     tier: bronze
     tags: [search, rag, internal]
 
   - name: hybrid_search
-    description: "[INTERNAL] Raw hybrid semantic+keyword search. All facade tools (knowledge_search, knowledge_refine, pattern_search, diagram_search) already dispatch to this endpoint internally. Calling it directly bypasses taxonomy expansion and collection routing. Optional code_chunks facets: structural_types and tested_structural_types (match any) plus is_test_unit, subject_subdomains and subject_domains (tests by the code they test), and frameworks (ETDI BEH-06.04)."
+    description: "[INTERNAL] Raw hybrid semantic+keyword search. All facade tools (knowledge_search, knowledge_refine, pattern_search, diagram_search) already dispatch to this endpoint internally. Calling it directly bypasses collection routing. Optional code facets: structural_types and tested_structural_types (match any) plus is_test_unit, subject_subdomains and subject_domains (tests by the code they test), and frameworks (ETDI BEH-06.04)."
     when_to_use: "INTERNAL ONLY. Do not call from skills or LLM workflows. Use knowledge_search or knowledge_refine instead."
     tier: bronze
     tags: [search, rag, internal]
@@ -34,41 +34,38 @@ tools:
     tags: [graph, query, neo4j]
 
   - name: graph_traverse
-    description: "Traverse the Neo4j knowledge graph via BFS or MMR diversity-aware traversal from one or more starting nodes. BFS explores depth-first; MMR maximizes result diversity. Routes to unified-search-rs (:8081) /v1/graph/traverse. See uss_graph_traverse for the native Rust equivalent."
-    when_to_use: "Use when a start node is known and you need the full neighborhood. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
+    description: "Walk the knowledge graph from one start node (its key) up to max_depth hops. Returns one row per distinct node reached (the start excluded), nearest first, at most limit rows: each with id, label, depth (shortest hop count) and path_types (the relationship types along its route), plus returned (rows in this response) and total_reached (distinct nodes reached within max_depth)."
+    when_to_use: "Use when a start node is known and you need its neighborhood; raise limit when the rows fill it. Follow with knowledge_refine to hydrate KB chunks for the nodes found. Part of W-6 (Graph-Grounded KB Research)."
     tier: silver
     tags: [graph, traversal, neo4j]
 
   # ── KB Search Facade — Direct Tools ─────────────────────────────────────────
   - name: knowledge_search
-    description: "Broad KB search across all collections (chapters, code_chunks, passages, pattern_instances, code_good_patterns, code_bad_patterns, repo_concepts) with taxonomy expansion ON by default. Hybrid semantic+keyword fusion. Dispatches to unified-search-rs (:8081)."
-    when_to_use: "Use for broad knowledge retrieval when you don't know which collection has the answer. First-pass research. Prefer ask facade for single natural-language questions. Part of W-1, W-2, W-9."
+    description: "Broad KB search across all knowledge (book chapters and passages, code examples, design patterns and anti-patterns, repository concepts). Hybrid semantic+keyword fusion. Taxonomy query expansion is retired."
+    when_to_use: "Use for broad knowledge retrieval when you don't know where the answer is. First-pass research. Prefer ask facade for single natural-language questions. Part of W-1, W-2, W-9."
     tier: bronze
     tags: [search, rag, knowledge]
 
   - name: knowledge_refine
-    description: "Targeted single-collection KB search with optional Bloom tier or CRE tier filter. Bypasses taxonomy expansion for precision. Dispatches to unified-search-rs (:8081)."
+    description: "Targeted single-collection KB search with optional Bloom tier or code quality tier filter. Bypasses taxonomy expansion for precision."
     when_to_use: "Use after knowledge_search or graph_traverse has identified the right collection and you need depth not breadth. Part of W-1 (step 2), W-6 (step 3)."
     tier: bronze
     tags: [search, rag, knowledge]
 
   - name: pattern_search
-    description: "Code pattern and anti-pattern retrieval across pattern_instances, code_good_patterns, and code_bad_patterns collections. Broader than find_code_pattern — returns all pattern types. Dispatches to unified-search-rs (:8081)."
+    description: "Code pattern and anti-pattern retrieval across all pattern sources (pattern instances plus good and bad code examples). Broader than find_code_pattern — returns all pattern types."
     when_to_use: "Use when discovering all pattern references across the corpus, including partial matches. Use find_code_pattern for targeted good/bad example retrieval. Part of W-7."
     tier: bronze
     tags: [search, rag, patterns, code]
 
   - name: diagram_search
-    description: "Semantic search over the ascii_diagrams collection using CLIP cross-modal encoding (512-dim). Finds ASCII art, sequence diagrams, flow charts, and architecture diagrams by concept. Routes to unified-search-rs (:8081) /v1/search/hybrid with collection=ascii_diagrams."
+    description: "Semantic search over the platform's diagrams by meaning, matching a text description to each diagram. Finds ASCII art, sequence diagrams, flow charts, and architecture diagrams by concept."
     when_to_use: "Use to find visual representations of architectural concepts, design patterns, or system interactions. Part of W-8 (Diagram-First Architecture Research)."
     tier: bronze
     tags: [search, rag, diagrams, architecture, clip]
 
-  - name: foundation_search
-    description: "Search the scientific foundation layer for mathematical, statistical, or theoretical underpinnings of software concepts. Routes to unified-search-rs (:8081) /v1/search/foundation. See also uss_scientific_search for the native Rust equivalent."
-    when_to_use: "Use when a question requires first-principles reasoning, formal proofs, convergence analysis, or theoretical grounding beyond what the software KB provides. Part of W-6."
-    tier: bronze
-    tags: [search, foundation, scientific]
+  # foundation_search and uss_scientific_search are retired (AC-ETDI-1.0.501, OQ#124, v0.370): a call answers
+  # 'retired' naming uss_ring_search(scope="theory") — src/security/tool_errors.py RETIRED_TOOLS.
 
   # ── KB Search — Facade Entry Points ─────────────────────────────────────────
   - name: ask
@@ -76,7 +73,7 @@ tools:
       General software-engineering question answered from the KB.
       Default entry point — automatically selects collections and query strategy.
       Supports optional difficulty hint ("beginner", "intermediate", "advanced")
-      to constrain Bloom taxonomy tier. Dispatches to unified-search-rs (:8081).
+      to constrain Bloom taxonomy tier.
     when_to_use: "Default starting point for any general or cross-cutting question. Start here, narrow with search_in or knowledge_refine if needed. Part of W-1, W-9."
     tier: bronze
     tags: [search, rag, facade]
@@ -84,21 +81,19 @@ tools:
   - name: search_in
     description: >
       Targeted search within a specific knowledge shelf.
-      Shelf options: "textbooks" (concept explanations from chapters/passages),
-      "code" (implementation examples from code_chunks/textbook_code),
-      "patterns" (design patterns from pattern_instances/code_good_patterns/code_bad_patterns),
-      "diagrams" (architecture diagrams from ascii_diagrams).
-      Dispatches to unified-search-rs (:8081).
-    when_to_use: "Use when the content type is known but the exact collection is not. More precise than ask, broader than knowledge_refine. Part of W-1 (step 1.5)."
+      Shelf options: "textbooks" (concept explanations from book chapters and passages),
+      "code" (implementation examples),
+      "patterns" (design patterns and anti-patterns),
+      "diagrams" (architecture diagrams).
+    when_to_use: "Use when the kind of content is known. More precise than ask, broader than knowledge_refine. Part of W-1 (step 1.5)."
     tier: bronze
     tags: [search, rag, facade]
 
   - name: find_code_pattern
     description: >
       Find concrete code examples for a software practice or pattern.
-      examples="good" returns correct implementations from code_good_patterns;
-      "bad" returns anti-patterns from code_bad_patterns; "both" returns both for comparison.
-      Dispatches to unified-search-rs (:8081).
+      examples="good" returns correct implementations;
+      "bad" returns anti-patterns; "both" returns both for comparison.
     when_to_use: "Use when you need concrete code, not conceptual explanation. Pairs with code_pattern_audit (find the problem, find the fix). Part of W-7, W-9."
     tier: bronze
     tags: [search, rag, facade, code, patterns]
@@ -434,19 +429,13 @@ tools:
 
   # ── unified-search-rs (Rust :8081) ────────────────────────────────────────────
   # Routes in tool_dispatcher.py keyed to UNIFIED_SEARCH_RS_URL.
-  # uss_graph_query / uss_graph_traverse remain pending — no graph API in uss-server yet.
+  # uss_graph_query / uss_graph_traverse reach unified-search-rs /v1/graph/query and /v1/graph/traverse.
 
   - name: uss_ring_search
-    description: "6-ring concentric search pipeline on unified-search-rs (:8081): Ring 0 (ANN primary hit) → Rings 1–5 (KF envelope, sibling, domain bridge, cross-collection, suggestion expansion) → RRF fusion → cascade enrichment → MMR re-rank → budget trim. Returns RingSearchResponse with per-ring provenance chains and cascade metadata. Higher recall than flat hybrid search."
-    when_to_use: "Use when knowledge_search returns insufficient depth or diversity. Preferred high-recall KB retrieval path. Part of W-1, W-6. An SE search also returns an 'Underlying theory' section — the mathematics, statistics, control, queueing or other theory the hit is built on, each with the concept that connects it. Pass scope='theory' for a question that is itself about mathematics, statistics, physics, control, economics or other theory; scope='all' searches both and leads with the better match."
+    description: "Concentric search: the best match for the query (ring_0, with its hit context) plus related material found across the knowledge taxonomy and the chapter graph, grouped in rings by level (rings: ring level → items). Each item carries its score, ring_level and edge_type (how it was reached), with provenance_chains, suggested_searches and underlying_theory beside the rings; fetch full text with uss_hydrate. Higher recall than hybrid search. For code or diagrams beside the answer, pass include_code_chunks=true (the code blocks of the hit's own chapter) and/or include_diagrams=true (the diagrams that illustrate the hit's concept)."
+    when_to_use: "Use when knowledge_search returns insufficient depth or diversity. Preferred high-recall KB retrieval path. Part of W-1, W-6. An SE search also includes underlying theory items: the mathematics, statistics, control, queueing or other theory the hit is built on. Pass scope='theory' for a question that is itself about mathematics, statistics, physics, control, economics or other theory; scope='all' searches both and leads with the better match."
     tier: gold
     tags: [search, rag, uss-rs, ring]
-
-  - name: uss_scientific_search
-    description: "Scientific and theoretical grounding search using unified-search-rs (:8081) /v1/search/scientific. Equivalent to foundation_search but on the Rust service."
-    when_to_use: "Use for first-principles reasoning, formal proofs, or theoretical grounding. Prefer over foundation_search when on the Rust USS stack."
-    tier: bronze
-    tags: [search, foundation, scientific, uss-rs]
 
   - name: uss_embed
     description: "Embed text into a vector without a search round-trip via unified-search-rs (:8081) /v1/embed. Dimension depends on active embedding model (384-dim MiniLM default; 768-dim Nomic when use_nomic=true). Returns the raw embedding for downstream Qdrant queries."
@@ -455,7 +444,7 @@ tools:
     tags: [embed, vector, uss-rs]
 
   - name: uss_hydrate
-    description: "Retrieve full chunk content by vector ID via unified-search-rs (:8081) /v1/hydrate. Expands truncated search result stubs into full payloads. Useful when ring search returns result IDs that need full content hydration."
+    description: "Retrieve full content by result id. Expands truncated search result stubs into full payloads. Useful when ring search returns result IDs that need full content hydration."
     when_to_use: "Use after uss_ring_search when results return IDs with truncated content and full payloads are needed."
     tier: silver
     tags: [hydrate, retrieval, uss-rs]
@@ -479,8 +468,8 @@ tools:
     tags: [graph, query, neo4j, uss-rs, pending]
 
   - name: uss_graph_traverse
-    description: "[PENDING: requires /v1/graph/traverse endpoint in uss-server] BFS or MMR-diversity traversal from Neo4j start nodes. Same interface as graph_traverse. Will replace graph_traverse once the graph API is added to unified-search-rs."
-    when_to_use: "PENDING. Use graph_traverse in the meantime. Same use case: neighborhood expansion, diversity-aware graph exploration."
+    description: "Walk the knowledge graph from one start node: one row per distinct node reached (the start excluded) with id, label, depth (shortest hop count) and path_types (the relationship types along its route), plus returned (rows in this response) and total_reached (distinct nodes reached within max_depth). top_k is the row limit."
+    when_to_use: "Same use as graph_traverse (neighborhood expansion from a known node); either tool reaches the same route."
     tier: silver
     tags: [graph, traversal, neo4j, uss-rs, pending]
 

@@ -7,6 +7,7 @@ Callers never see or need to know internal collection routing values.
 
 from src.models.schemas import HybridSearchInput
 from src.security.output_sanitizer import OutputSanitizer
+from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 from src.tools._resolvers import SEARCH_GRANULARITY, granularity_for, resolve_search_collection
 
@@ -16,6 +17,7 @@ TOOL_NAME = "hybrid_search"
 def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
     """Return an async handler with a typed signature for FastMCP schema generation."""
 
+    @tool_errors.coarse_errors(TOOL_NAME)
     async def hybrid_search(
         query: str,
         source: str = "all",
@@ -30,7 +32,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # MMR reranking (score/MMR traversal)
         mmr_rerank: bool = False,
         mmr_lambda: float = 0.5,
-        # Taxonomy query expansion
+        # Taxonomy query expansion is retired (OQ#81): True is refused as a validation error, never ignored
         expand_taxonomy: bool = False,
         # Custom traversal / domain focus
         focus_areas: list[str] | None = None,
@@ -50,12 +52,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         - MMR traversal: mmr_rerank=True — diversity-aware reranking via MMR
         - Score traversal: mmr_rerank=False, semantic_weight controls score mix
         - Custom traversal: focus_areas + focus_keywords + include_graph for domain-specific scoring
-        - Taxonomy-expanded: expand_taxonomy=True — expands query via Neo4j SIMILAR_TO edges
+        - Taxonomy expansion is retired (expand_taxonomy=True is refused)
 
         Args:
             source: Knowledge collection to search. One of:
                 - "all"       — search across all collections (default)
-                - "code"      — CRE code implementation examples
+                - "code"      — code implementation examples
                 - "docs"      — documentation
                 - "textbooks" — book chapters
             structural_types: code units whose structural types include any of these (e.g. ["http_endpoint"]).
@@ -104,8 +106,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             # MMR reranking
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
-            # Taxonomy expansion
-            "expand_taxonomy": validated.expand_taxonomy,
         }
         granularity = granularity_for(validated.collection, SEARCH_GRANULARITY)
         if granularity:
@@ -127,6 +127,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             if value is not None:
                 payload[facet] = value
         result = await dispatcher.dispatch(TOOL_NAME, payload)
-        return sanitizer.sanitize(result.body)
+        return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return hybrid_search

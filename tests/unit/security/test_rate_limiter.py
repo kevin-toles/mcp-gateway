@@ -211,3 +211,69 @@ class TestHealthPathBypass:
         # Actual endpoint still has full budget
         resp = client.get("/test", headers={"X-Tenant-ID": "t1"})
         assert resp.status_code == 200
+
+
+# ── ETDI-1.0.1722 (AC-ETDI-1.0.427): an authenticated caller's bucket is its own ───────────────────────────────────
+# rate_limiter read `auth.tenant_id` from `getattr(scope["state"], "auth")`: AuthenticatedUser has no tenant_id and
+# Starlette keeps request.state in scope["state"] as a dict, so every authenticated caller from one IP shared the IP's
+# bucket. Without X-Tenant-ID the bucket is keyed by the token's `sub`; X-Tenant-ID still wins; the dev-mode anonymous
+# user keeps the per-IP bucket. Tenancy itself stays deferred (§9 OQ#63). Shape: main.py's OIDC → RateLimit order with
+# the test_authn RS256 tokens.
+
+
+def _authed_app(rpm, redis_client, auth_enabled=True):
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+
+    from src.core.config import Settings
+    from src.security.authn import OIDCAuthMiddleware
+    from tests.unit.security.test_authn import AUDIENCE, ISSUER
+
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware, rpm=rpm, redis_client=redis_client)
+    app.add_middleware(OIDCAuthMiddleware, settings=Settings(
+        AUTH_ENABLED=auth_enabled, OIDC_JWKS_URL="https://auth.example.com/.well-known/jwks.json",
+        OIDC_ISSUER=ISSUER, OIDC_AUDIENCE=AUDIENCE))
+
+    @app.get("/test")
+    async def _test(request: Request):
+        return JSONResponse({"ok": True})
+
+    return app
+
+
+@pytest.fixture()
+def jwks():
+    from tests.unit.security.test_authn import JWKS_RESPONSE
+
+    with patch("src.security.authn._fetch_jwks", new_callable=AsyncMock, return_value=JWKS_RESPONSE):
+        yield
+
+
+class TestAuthenticatedCallerBuckets:
+    def test_two_subjects_from_one_ip_get_separate_buckets(self, fake_redis, jwks) -> None:
+        from tests.unit.security.test_authn import _make_token
+
+        client = TestClient(_authed_app(rpm=1, redis_client=fake_redis))
+        alice = {"Authorization": f"Bearer {_make_token({'sub': 'alice'})}"}
+        bob = {"Authorization": f"Bearer {_make_token({'sub': 'bob'})}"}
+        assert client.get("/test", headers=alice).status_code == 200
+        assert client.get("/test", headers=bob).status_code == 200, "bob has his own bucket"
+        assert client.get("/test", headers=alice).status_code == 429, "alice's bucket is spent"
+
+    def test_x_tenant_id_still_wins_over_the_subject(self, fake_redis, jwks) -> None:
+        from tests.unit.security.test_authn import _make_token
+
+        client = TestClient(_authed_app(rpm=1, redis_client=fake_redis))
+        for sub in ("alice", "bob"):
+            headers = {"Authorization": f"Bearer {_make_token({'sub': sub})}", "X-Tenant-ID": "acme"}
+            status = client.get("/test", headers=headers).status_code
+        assert status == 429, "one tenant, one bucket"
+
+    def test_dev_mode_anonymous_callers_keep_the_per_ip_bucket(self, fake_redis) -> None:
+        app = _authed_app(rpm=1, redis_client=fake_redis, auth_enabled=False)
+        a = TestClient(app, client=("10.0.0.1", 5000))
+        b = TestClient(app, client=("10.0.0.2", 5000))
+        assert a.get("/test").status_code == 200
+        assert b.get("/test").status_code == 200, "anonymous callers on another IP are not one shared bucket"
+        assert a.get("/test").status_code == 429

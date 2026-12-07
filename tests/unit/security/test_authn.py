@@ -461,6 +461,92 @@ class TestMiddlewarePathExclusion:
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# The MCP route is authenticated: no /mcp prefix bypass (bug fix, user 2026-11-29 "go with the recommendations")
+# ═══════════════════════════════════════════════════════════════════════
+
+
+@pytest.fixture
+def mcp_app(auth_settings, mock_jwks):
+    """The gateway's shape: a real FastMCP SSE app mounted at /mcp (src/main.py) behind OIDCAuthMiddleware."""
+    from fastapi import FastAPI
+    from fastmcp import FastMCP
+
+    from src.security.authn import OIDCAuthMiddleware
+
+    mcp = FastMCP("authn-test")
+
+    @mcp.tool()
+    def ping() -> str:
+        return "pong"
+
+    app = FastAPI()
+    app.mount("/mcp", mcp.http_app(transport="sse"))
+    app.add_middleware(OIDCAuthMiddleware, settings=auth_settings)
+
+    @app.get("/health")
+    async def health():
+        return {"status": "healthy"}
+
+    return app
+
+
+def _serve(app):
+    """Run `app` on a real uvicorn server in a thread (TestClient cannot end an endless SSE stream)."""
+    import socket
+    import threading
+
+    import uvicorn
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert server.started
+    return server, thread, port
+
+
+class TestMcpRouteRequiresAuth:
+    """With AUTH_ENABLED=true the agent-facing MCP route needs a valid token like every other route; /health stays
+    public. The middleware is raw ASGI, so an authenticated SSE stream still streams."""
+
+    def test_mcp_sse_without_a_token_is_401(self, mcp_app):
+        resp = TestClient(mcp_app, raise_server_exceptions=False).get("/mcp/sse")
+        assert resp.status_code == 401
+        assert resp.json()["error"] == "unauthorized"
+
+    def test_mcp_messages_with_an_invalid_token_is_401(self, mcp_app):
+        resp = TestClient(mcp_app, raise_server_exceptions=False).post(
+            "/mcp/messages/?session_id=abc", headers={"Authorization": "Bearer garbage"}, json={})
+        assert resp.status_code == 401
+
+    def test_a_path_that_only_starts_with_mcp_is_not_public(self, mcp_app):
+        resp = TestClient(mcp_app, raise_server_exceptions=False).get("/mcpanything")
+        assert resp.status_code == 401
+
+    def test_health_stays_public(self, mcp_app):
+        assert TestClient(mcp_app, raise_server_exceptions=False).get("/health").status_code == 200
+
+    def test_a_valid_token_opens_a_real_sse_stream(self, mcp_app):
+        server, thread, port = _serve(mcp_app)
+        try:
+            with httpx.stream("GET", f"http://127.0.0.1:{port}/mcp/sse", timeout=10,
+                              headers={"Authorization": f"Bearer {_make_token()}"}) as resp:
+                assert resp.status_code == 200
+                assert resp.headers["content-type"].startswith("text/event-stream")
+                lines = resp.iter_lines()
+                assert next(line for line in lines if line.startswith("event:")) == "event: endpoint"
+                assert next(line for line in lines if line.startswith("data:")).startswith("data: /mcp/messages/")
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # AC-3.7: Auth disabled (dev mode)
 # ═══════════════════════════════════════════════════════════════════════
 

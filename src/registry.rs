@@ -104,6 +104,15 @@ pub struct ServiceEntry {
     /// DEV-MCP-023: when a failing health pass first saw an open inbound
     /// connection (None = reset by a healthy pass or one with no open connection).
     pub health_grace_since: Option<Instant>,
+    /// ETDI BEH-12.06 step 2: the service reports its own inbound requests (`/activity/{svc}?source=self`, the
+    /// platform-lifecycle-client activity middleware), so the idle monitor does not apply the lsof open-connection
+    /// rule to it. Cleared when the service goes Cold (stopped): a new process earns it with its first report.
+    pub self_reports: bool,
+    /// ETDI BEH-12.06 step 3: path of a llama-server-style Prometheus endpoint whose work counters the idle monitor
+    /// reads as activity (manifest `activity_metrics_path`); None = not read.
+    pub activity_metrics_path: Option<String>,
+    /// The work counter seen on the previous read (None = no read yet; cleared when the service goes Cold).
+    pub metrics_work_seen: Option<f64>,
 }
 
 impl ServiceEntry {
@@ -120,6 +129,10 @@ impl ServiceEntry {
         let from = std::mem::replace(&mut self.tier, to.clone());
         self.last_transition_reason = Some(format!("{:?}→{:?} ({})", from, to, reason));
         self.last_transition_at = Some(Instant::now());
+        if self.tier == ActivationTier::Cold {
+            self.self_reports = false;
+            self.metrics_work_seen = None;
+        }
     }
 }
 
@@ -262,6 +275,31 @@ impl ServiceRegistry {
                 }
             }
         }
+    }
+
+    /// A self-report (ETDI BEH-12.06): activity as [`Self::record_request`], and the service is marked as one that
+    /// reports its own requests.
+    pub fn record_self_report(&self, name: &str) {
+        self.record_request(name);
+        if let Some(entry) = self.entries.write().unwrap().get_mut(name) {
+            entry.self_reports = true;
+        }
+    }
+
+    /// A read of the service's work counter (ETDI BEH-12.06 step 3). Work grown since the previous read is activity;
+    /// the first read, or a smaller value (the process restarted), is only a baseline. A service read this way is a
+    /// self-reporter: its counter, not an open connection, says whether it is working. Returns whether it was activity.
+    pub fn note_metrics_work(&self, name: &str, work: f64) -> bool {
+        let grew = {
+            let mut entries = self.entries.write().unwrap();
+            let Some(entry) = entries.get_mut(name) else { return false };
+            entry.self_reports = true;
+            entry.metrics_work_seen.replace(work).is_some_and(|previous| work > previous)
+        };
+        if grew {
+            self.record_request(name);
+        }
+        grew
     }
 
     /// Record that a monitor pass saw an open inbound connection on `name`.
@@ -461,6 +499,9 @@ mod tests {
             in_flight_since: None,
             health_kill_grace_secs: crate::lifecycle::DEFAULT_HEALTH_KILL_GRACE_SECS,
             health_grace_since: None,
+            self_reports: false,
+            activity_metrics_path: None,
+            metrics_work_seen: None,
         }
     }
 
@@ -487,6 +528,25 @@ mod tests {
         assert!(registry.clear_in_flight("svc"), "clear reports it was set");
         assert!(!registry.clear_in_flight("svc"), "second clear: nothing was set");
         assert!(registry.get("svc").unwrap().in_flight_since.is_none());
+    }
+
+    // ETDI BEH-12.06 step 2: a `source=self` report marks the service as a self-reporter and is activity; a stopped
+    // (Cold) service loses the mark, so a new process earns it again with its own first report.
+    #[test]
+    fn test_a_self_report_marks_the_service_and_cold_clears_the_mark() {
+        let registry = ServiceRegistry::new();
+        let mut entry = make_entry("svc", 9000, ActivationTier::Hot);
+        entry.last_request = None;
+        registry.register(entry);
+        registry.record_request("svc");
+        assert!(!registry.get("svc").unwrap().self_reports, "a plain /activity report is not a self-report");
+        registry.record_self_report("svc");
+        let svc = registry.get("svc").unwrap();
+        assert!(svc.self_reports && svc.last_request.is_some());
+        registry.apply_event("svc", TierEvent::IdleTimeout);           // Hot → Warm
+        assert!(registry.get("svc").unwrap().self_reports);
+        registry.apply_event("svc", TierEvent::IdleTimeout);           // Warm → Cold (stopped)
+        assert!(!registry.get("svc").unwrap().self_reports);
     }
 
     #[test]

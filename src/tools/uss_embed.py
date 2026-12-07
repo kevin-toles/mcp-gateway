@@ -1,4 +1,4 @@
-"""uss_embed — unified-search-rs :8089 POST /v1/embed [PENDING]."""
+"""uss_embed — unified-search-rs POST /v1/embed; the dispatcher route sends ``text`` as ``?q=`` (the route reads only the query)."""
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
 

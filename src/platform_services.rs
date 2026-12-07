@@ -78,6 +78,9 @@ pub fn seed_platform_services(registry: &ServiceRegistry) {
             in_flight_since: None,
             health_kill_grace_secs: svc.health_kill_grace_secs(),
             health_grace_since: None,
+            self_reports: false,
+            activity_metrics_path: svc.activity_metrics_path.clone(),
+            metrics_work_seen: None,
         });
     }
 }
@@ -241,6 +244,15 @@ mod tests {
         seed_platform_services(&registry);
         let inference = registry.get("inference-service-cpp").unwrap();
         assert_eq!((inference.hot_idle_timeout_secs, inference.warm_idle_timeout_secs), (600, 0));
+    }
+
+    #[test]
+    fn seeded_inference_entry_reads_llama_metrics_as_activity() {
+        // ETDI BEH-12.06 step 3: services.toml `activity_metrics_path` reaches the registry entry.
+        let registry = ServiceRegistry::new();
+        seed_platform_services(&registry);
+        assert_eq!(registry.get("inference-service-cpp").unwrap().activity_metrics_path.as_deref(), Some("/metrics"));
+        assert_eq!(registry.get("code-orchestrator").unwrap().activity_metrics_path, None);
     }
 
     // DEV-MCP-023: seeded entries carry the manifest request limit.

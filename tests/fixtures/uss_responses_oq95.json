@@ -1,0 +1,650 @@
+{
+ "_provenance": "Write mcp-gateway/tests/fixtures/uss_responses_oq95.json: real USS-RS-shaped responses for the external-contract tests.\n\nReal values:\n  * ids/scores: measure95.json (query \"REST vs gRPC\u2026\", BM25-POC nomic vectors; Ring 2 = V011-rule SIMILAR_TO neighbours);\n    point ids = uuid5(NAMESPACE_URL, \"ch-<book>:ch<n>\"), V005's derivation (design BEH-11.11 step 3 quotes af03ca38-\u2026).\n  * the chapter payload: unified-search-rs uss-adapters/tests/fixtures/v005_chapters_tiers.json (HTC seed of\n    \"Why Should I Trust You?\" ch1), placed on the Ring 0 hit and the hybrid results' payloads.\n  * the diagram: v016_sample_points.json[0] (a real V016 point).\n  * the hydrate item: unified-search-rs uss-server/tests/fixtures/hydrate_chapter_point.json.\n  * traverse rows: measure95.json traverse_ch19_d2 (OQ#83 fixture graph, (B) node rows).\nThe JSON shapes are USS-RS's serde shapes (RingSearchResponse, EnvelopeResult, Ring0Hit, SearchResultItem,\nHybridSearchResponse, GraphTraverseResponse, HydrateResponse) as read in unified-search-rs @ 1ede7c3; the internal\nfields a real response carries (training_signal, suggested_searches, underlying_theory, provenance) are filled from the\nsame real values where a value exists, and their enum strings are the serde renames.\n`training_signal` is what assembly.rs builds (TrainingSignal::default() plus gap_count, gap_method \"deterministic\");\n`area_expansion.reason` is subject_area_map.rs MISMATCH_REASON.\nFILLER (no real value exists offline; present only so the leak tests can assert the field is dropped; never a\nmeasurement): FILLER below lists each one.",
+ "_filler": [
+  "ring.ring_0.result.secondary_tags (the V005 fixture chapter has none; one tag built from its own primary domain/subdomain/kf/confidence so the score strip can be asserted)",
+  "ring.suggested_searches[].coverage",
+  "ring.diagrams[].score + score_breakdown",
+  "hybrid.alpha",
+  "hybrid.latency_ms",
+  "hybrid.results[].term_match_count",
+  "hybrid.expansion_terms",
+  "hydrate.items[].token_count",
+  "hydrate.items[].relevance"
+ ],
+ "query": "REST vs gRPC: when should I choose one over the other?",
+ "ring": {
+  "ring_0": {
+   "result": {
+    "id": "af03ca38-ce96-5007-8f64-07160b223be6",
+    "score": 0.5367,
+    "collection": "chapters",
+    "concept": "machine learning",
+    "domain": "ai-ml",
+    "subdomain": "",
+    "knowledge_function": "",
+    "provenance_chain": {
+     "ring_level": 0,
+     "caused_by": null,
+     "edge_type": "direct_hit"
+    },
+    "metadata": {
+     "book_title": "Building Web APIs with ASP.NET Core",
+     "chapter_number": 38
+    },
+    "granularity": "chapter",
+    "chapter_id": "Building Web APIs with ASP.NET Core:ch38",
+    "secondary_tags": [
+     {
+      "domain": "ai-ml",
+      "subdomain": "",
+      "kf": "",
+      "score": 0.0
+     }
+    ]
+   },
+   "concept": "machine learning",
+   "domain": "ai-ml",
+   "subdomain": "",
+   "chapter_id": "Building Web APIs with ASP.NET Core:ch38"
+  },
+  "rings": {
+   "2": [
+    {
+     "id": "01b7b62e-aa6b-5077-9516-f62b6a640a55",
+     "score": 0.5338,
+     "collection": "chapters",
+     "concept": "machine learning",
+     "domain": "ai-ml",
+     "subdomain": "",
+     "knowledge_function": "",
+     "provenance_chain": {
+      "ring_level": 2,
+      "caused_by": null,
+      "edge_type": "similar_to"
+     },
+     "metadata": {
+      "book_title": "Mastering API Architecture - Design, Operate, and Evolve API-Based Systems",
+      "chapter_number": 2
+     },
+     "granularity": "chapter",
+     "chapter_id": "Mastering API Architecture - Design, Operate, and Evolve API-Based Systems:ch2",
+     "secondary_tags": [],
+     "tier_widened": false
+    },
+    {
+     "id": "88db1b25-4545-5e84-b71e-a6f1cb29de6a",
+     "score": 0.5282,
+     "collection": "chapters",
+     "concept": "machine learning",
+     "domain": "ai-ml",
+     "subdomain": "",
+     "knowledge_function": "",
+     "provenance_chain": {
+      "ring_level": 2,
+      "caused_by": null,
+      "edge_type": "similar_to"
+     },
+     "metadata": {
+      "book_title": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes",
+      "chapter_number": 6
+     },
+     "granularity": "chapter",
+     "chapter_id": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes:ch6",
+     "secondary_tags": [],
+     "tier_widened": false
+    },
+    {
+     "id": "189b015b-a079-5c01-8479-76864b9b8b4e",
+     "score": 0.5128,
+     "collection": "chapters",
+     "concept": "machine learning",
+     "domain": "ai-ml",
+     "subdomain": "",
+     "knowledge_function": "",
+     "provenance_chain": {
+      "ring_level": 2,
+      "caused_by": null,
+      "edge_type": "similar_to"
+     },
+     "metadata": {
+      "book_title": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes",
+      "chapter_number": 5
+     },
+     "granularity": "chapter",
+     "chapter_id": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes:ch5",
+     "secondary_tags": [],
+     "tier_widened": false
+    },
+    {
+     "id": "03f30e5a-5256-5214-9a3c-98ed4797eebe",
+     "score": 0.4879,
+     "collection": "chapters",
+     "concept": "machine learning",
+     "domain": "ai-ml",
+     "subdomain": "",
+     "knowledge_function": "",
+     "provenance_chain": {
+      "ring_level": 2,
+      "caused_by": null,
+      "edge_type": "similar_to"
+     },
+     "metadata": {
+      "book_title": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes",
+      "chapter_number": 1
+     },
+     "granularity": "chapter",
+     "chapter_id": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes:ch1",
+     "secondary_tags": [],
+     "tier_widened": true
+    }
+   ]
+  },
+  "provenance_chains": [
+   {
+    "ring_level": 2,
+    "caused_by": null,
+    "edge_type": "similar_to"
+   }
+  ],
+  "training_signal": {
+   "intent_class": "",
+   "kf_depth": 0,
+   "ring_count": 0,
+   "vre_hit": false,
+   "error_bound": 0.0,
+   "gap_count": 1,
+   "gap_method": "deterministic"
+  },
+  "suggested_searches": [
+   {
+    "concept": "grpc",
+    "relevance": 0.5282,
+    "reason": "threshold_proximity",
+    "kind": "concept",
+    "coordinates": [
+     {
+      "collection": "chapters",
+      "point_id": "88db1b25-4545-5e84-b71e-a6f1cb29de6a",
+      "chapter_id": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes:ch6"
+     }
+    ],
+    "filter": null,
+    "coverage": 0.5
+   }
+  ],
+  "suggested_searches_heading": "Related searches",
+  "underlying_theory": {
+   "heading": "Underlying theory",
+   "results": [
+    {
+     "result": {
+      "id": "01b7b62e-aa6b-5077-9516-f62b6a640a55",
+      "score": 0.5338,
+      "collection": "chapters",
+      "concept": "machine learning",
+      "domain": "ai-ml",
+      "subdomain": "",
+      "knowledge_function": "",
+      "provenance_chain": {
+       "ring_level": 6,
+       "caused_by": null,
+       "edge_type": "underlying_theory"
+      },
+      "metadata": {
+       "book_title": "Mastering API Architecture - Design, Operate, and Evolve API-Based Systems",
+       "chapter_number": 2
+      },
+      "granularity": "chapter",
+      "chapter_id": "Mastering API Architecture - Design, Operate, and Evolve API-Based Systems:ch2",
+      "secondary_tags": []
+     },
+     "subject_domain": "ai-ml",
+     "subject_subdomain": "",
+     "bridge_concepts": [
+      "machine learning"
+     ],
+     "bridged_by": "secondary_tag"
+    }
+   ]
+  },
+  "diagrams": [
+   {
+    "id": "3ed37f36-65b5-50d9-872a-862c1c7673c5",
+    "score": 0.41,
+    "collection": "ascii_diagrams",
+    "payload": {
+     "diagram_type": "unknown",
+     "caption": "",
+     "content": "ExtractedASCIIDiagram(content='4.0+\\n1.0+\\n1.0+\\n7.0+', diagram_type='generic', confidence=0.30000000000000004, line_range=(1869, 1872), width=4, height=4, title='enabled.', context='Indicates if cookies are \\nenabled.\\ncontinues\\n')",
+     "chapter_id": "Professional JavaScript for Web Developers - 3rd Edition:ch14"
+    },
+    "score_breakdown": {
+     "cosine_similarity": 0.41,
+     "graph_boost": 0.0,
+     "hybrid_score": 0.41
+    }
+   }
+  ]
+ },
+ "hybrid": {
+  "results": [
+   {
+    "id": "af03ca38-ce96-5007-8f64-07160b223be6",
+    "score": 0.5367,
+    "vector_score": 0.5367,
+    "graph_score": null,
+    "payload": {
+     "title": "Building Web APIs with ASP.NET Core",
+     "chapter_title": "Section 1",
+     "number": 1,
+     "keywords": [
+      "accept",
+      "publication"
+     ],
+     "concepts": [
+      "machine learning",
+      "training data",
+      "evaluation metric",
+      "feature engineering",
+      "application domain",
+      "data leakage",
+      "cross validation",
+      "deploying models",
+      "comprehensive evaluation",
+      "relationship instance",
+      "random forests",
+      "raw data",
+      "validation set",
+      "truth model",
+      "make informed",
+      "large datasets",
+      "model development",
+      "model evaluation",
+      "neural networks"
+     ],
+     "concept": "machine learning",
+     "summary": "",
+     "content": "Section 1.  Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+     "granularity": "chapter",
+     "chapter_id": "why-trust-you:1",
+     "text_id": "why-trust-you",
+     "taxonomy_version": "2.0.0",
+     "primary_domain": "ai-ml",
+     "primary_subdomain": "",
+     "primary_kf": "",
+     "primary_confidence": 0.0,
+     "domain_scores": {},
+     "subdomain_scores": {},
+     "kf_scores": {},
+     "secondary_tags": [],
+     "cross_domain_signals": [],
+     "ambiguity_index": 0.0,
+     "classification_source": "htc_profile",
+     "classification_status": "classified",
+     "diverges_from_parent": false,
+     "embedding_model": "nomic-ai/nomic-embed-text-v2-moe",
+     "embedding_dim": 768
+    },
+    "graph_metadata": null,
+    "bloom_tier_level": null,
+    "tier": null,
+    "tier_boost_applied": null,
+    "term_match_count": 3,
+    "focus_area_applied": null,
+    "focus_score": null,
+    "domain_filter_adjustment": null,
+    "similar_chapters_boost": null,
+    "subject_match": "exact"
+   },
+   {
+    "id": "01b7b62e-aa6b-5077-9516-f62b6a640a55",
+    "score": 0.5338,
+    "vector_score": 0.5338,
+    "graph_score": null,
+    "payload": {
+     "title": "Mastering API Architecture - Design, Operate, and Evolve API-Based Systems",
+     "chapter_title": "Section 1",
+     "number": 1,
+     "keywords": [
+      "accept",
+      "publication"
+     ],
+     "concepts": [
+      "machine learning",
+      "training data",
+      "evaluation metric",
+      "feature engineering",
+      "application domain",
+      "data leakage",
+      "cross validation",
+      "deploying models",
+      "comprehensive evaluation",
+      "relationship instance",
+      "random forests",
+      "raw data",
+      "validation set",
+      "truth model",
+      "make informed",
+      "large datasets",
+      "model development",
+      "model evaluation",
+      "neural networks"
+     ],
+     "concept": "machine learning",
+     "summary": "",
+     "content": "Section 1.  Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+     "granularity": "chapter",
+     "chapter_id": "why-trust-you:1",
+     "text_id": "why-trust-you",
+     "taxonomy_version": "2.0.0",
+     "primary_domain": "ai-ml",
+     "primary_subdomain": "",
+     "primary_kf": "",
+     "primary_confidence": 0.0,
+     "domain_scores": {},
+     "subdomain_scores": {},
+     "kf_scores": {},
+     "secondary_tags": [],
+     "cross_domain_signals": [],
+     "ambiguity_index": 0.0,
+     "classification_source": "htc_profile",
+     "classification_status": "classified",
+     "diverges_from_parent": false,
+     "embedding_model": "nomic-ai/nomic-embed-text-v2-moe",
+     "embedding_dim": 768
+    },
+    "graph_metadata": null,
+    "bloom_tier_level": null,
+    "tier": null,
+    "tier_boost_applied": null,
+    "term_match_count": 3,
+    "focus_area_applied": null,
+    "focus_score": null,
+    "domain_filter_adjustment": null,
+    "similar_chapters_boost": null,
+    "subject_match": "exact"
+   },
+   {
+    "id": "f73fc1a0-7273-51ce-83a6-f11c7c95b343",
+    "score": 0.5291,
+    "vector_score": 0.5291,
+    "graph_score": null,
+    "payload": {
+     "title": "Network Programming with Go",
+     "chapter_title": "Section 1",
+     "number": 1,
+     "keywords": [
+      "accept",
+      "publication"
+     ],
+     "concepts": [
+      "machine learning",
+      "training data",
+      "evaluation metric",
+      "feature engineering",
+      "application domain",
+      "data leakage",
+      "cross validation",
+      "deploying models",
+      "comprehensive evaluation",
+      "relationship instance",
+      "random forests",
+      "raw data",
+      "validation set",
+      "truth model",
+      "make informed",
+      "large datasets",
+      "model development",
+      "model evaluation",
+      "neural networks"
+     ],
+     "concept": "machine learning",
+     "summary": "",
+     "content": "Section 1.  Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+     "granularity": "chapter",
+     "chapter_id": "why-trust-you:1",
+     "text_id": "why-trust-you",
+     "taxonomy_version": "2.0.0",
+     "primary_domain": "ai-ml",
+     "primary_subdomain": "",
+     "primary_kf": "",
+     "primary_confidence": 0.0,
+     "domain_scores": {},
+     "subdomain_scores": {},
+     "kf_scores": {},
+     "secondary_tags": [],
+     "cross_domain_signals": [],
+     "ambiguity_index": 0.0,
+     "classification_source": "htc_profile",
+     "classification_status": "classified",
+     "diverges_from_parent": false,
+     "embedding_model": "nomic-ai/nomic-embed-text-v2-moe",
+     "embedding_dim": 768
+    },
+    "graph_metadata": null,
+    "bloom_tier_level": null,
+    "tier": null,
+    "tier_boost_applied": null,
+    "term_match_count": 3,
+    "focus_area_applied": null,
+    "focus_score": null,
+    "domain_filter_adjustment": null,
+    "similar_chapters_boost": null,
+    "subject_match": "exact"
+   },
+   {
+    "id": "88db1b25-4545-5e84-b71e-a6f1cb29de6a",
+    "score": 0.5282,
+    "vector_score": 0.5282,
+    "graph_score": null,
+    "payload": {
+     "title": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes",
+     "chapter_title": "Section 1",
+     "number": 1,
+     "keywords": [
+      "accept",
+      "publication"
+     ],
+     "concepts": [
+      "machine learning",
+      "training data",
+      "evaluation metric",
+      "feature engineering",
+      "application domain",
+      "data leakage",
+      "cross validation",
+      "deploying models",
+      "comprehensive evaluation",
+      "relationship instance",
+      "random forests",
+      "raw data",
+      "validation set",
+      "truth model",
+      "make informed",
+      "large datasets",
+      "model development",
+      "model evaluation",
+      "neural networks"
+     ],
+     "concept": "machine learning",
+     "summary": "",
+     "content": "Section 1.  Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+     "granularity": "chapter",
+     "chapter_id": "why-trust-you:1",
+     "text_id": "why-trust-you",
+     "taxonomy_version": "2.0.0",
+     "primary_domain": "ai-ml",
+     "primary_subdomain": "",
+     "primary_kf": "",
+     "primary_confidence": 0.0,
+     "domain_scores": {},
+     "subdomain_scores": {},
+     "kf_scores": {},
+     "secondary_tags": [],
+     "cross_domain_signals": [],
+     "ambiguity_index": 0.0,
+     "classification_source": "htc_profile",
+     "classification_status": "classified",
+     "diverges_from_parent": false,
+     "embedding_model": "nomic-ai/nomic-embed-text-v2-moe",
+     "embedding_dim": 768
+    },
+    "graph_metadata": null,
+    "bloom_tier_level": null,
+    "tier": null,
+    "tier_boost_applied": null,
+    "term_match_count": 3,
+    "focus_area_applied": null,
+    "focus_score": null,
+    "domain_filter_adjustment": null,
+    "similar_chapters_boost": null,
+    "subject_match": "exact"
+   },
+   {
+    "id": "189b015b-a079-5c01-8479-76864b9b8b4e",
+    "score": 0.5128,
+    "vector_score": 0.5128,
+    "graph_score": null,
+    "payload": {
+     "title": "gRPC - Up & Running - Building Cloud Native Applications with Go and Java for Docker and Kubernetes",
+     "chapter_title": "Section 1",
+     "number": 1,
+     "keywords": [
+      "accept",
+      "publication"
+     ],
+     "concepts": [
+      "machine learning",
+      "training data",
+      "evaluation metric",
+      "feature engineering",
+      "application domain",
+      "data leakage",
+      "cross validation",
+      "deploying models",
+      "comprehensive evaluation",
+      "relationship instance",
+      "random forests",
+      "raw data",
+      "validation set",
+      "truth model",
+      "make informed",
+      "large datasets",
+      "model development",
+      "model evaluation",
+      "neural networks"
+     ],
+     "concept": "machine learning",
+     "summary": "",
+     "content": "Section 1.  Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+     "granularity": "chapter",
+     "chapter_id": "why-trust-you:1",
+     "text_id": "why-trust-you",
+     "taxonomy_version": "2.0.0",
+     "primary_domain": "ai-ml",
+     "primary_subdomain": "",
+     "primary_kf": "",
+     "primary_confidence": 0.0,
+     "domain_scores": {},
+     "subdomain_scores": {},
+     "kf_scores": {},
+     "secondary_tags": [],
+     "cross_domain_signals": [],
+     "ambiguity_index": 0.0,
+     "classification_source": "htc_profile",
+     "classification_status": "classified",
+     "diverges_from_parent": false,
+     "embedding_model": "nomic-ai/nomic-embed-text-v2-moe",
+     "embedding_dim": 768
+    },
+    "graph_metadata": null,
+    "bloom_tier_level": null,
+    "tier": null,
+    "tier_boost_applied": null,
+    "term_match_count": 3,
+    "focus_area_applied": null,
+    "focus_score": null,
+    "domain_filter_adjustment": null,
+    "similar_chapters_boost": null,
+    "subject_match": "exact"
+   }
+  ],
+  "total": 5,
+  "query": "REST vs gRPC: when should I choose one over the other?",
+  "alpha": 0.7,
+  "latency_ms": 41.0,
+  "expanded_query": null,
+  "expansion_terms": [
+   "grpc",
+   "rest"
+  ],
+  "taxonomy_file": null,
+  "retrieval_mode": "hybrid",
+  "area_expansion": {
+   "applied": false,
+   "reason": "area expansion off: taxonomy mismatch"
+  }
+ },
+ "hydrate": {
+  "items": [
+   {
+    "chunk_id": "6c6f761d-7636-5c94-8ae2-58a271eb6a74",
+    "content": "Despite widespread adoption, machine learning models remain mostly black boxes. Understanding the reasons behind predictions is, however, quite important in assessing trust",
+    "token_count": 96,
+    "source": "reference",
+    "title": "Section 6",
+    "domain": "ai-ml",
+    "relevance": 0.52
+   }
+  ],
+  "token_warning": null
+ },
+ "traverse": {
+  "start_node_id": "OAuth 2 in Action:ch19",
+  "nodes": [
+   {
+    "depth": 1,
+    "label": "Chapter",
+    "id": "OAuth 2 in Action:ch18",
+    "path_types": [
+     "NEXT_TEXT_CHAPTER"
+    ]
+   },
+   {
+    "depth": 1,
+    "label": "Chapter",
+    "id": "OAuth 2 in Action:ch20",
+    "path_types": [
+     "NEXT_TEXT_CHAPTER"
+    ]
+   },
+   {
+    "depth": 1,
+    "label": "Chapter",
+    "id": "Practical Cryptography for Developers:ch7",
+    "path_types": [
+     "SIMILAR_TO"
+    ]
+   },
+   {
+    "depth": 1,
+    "label": "Book",
+    "id": "OAuth 2 in Action",
+    "path_types": [
+     "HAS_CHAPTER"
+    ]
+   },
+   {
+    "depth": 2,
+    "label": "Book",
+    "id": "Practical Cryptography for Developers",
+    "path_types": [
+     "SIMILAR_TO",
+     "HAS_CHAPTER"
+    ]
+   }
+  ],
+  "returned": 5,
+  "total_reached": 70
+ }
+}
