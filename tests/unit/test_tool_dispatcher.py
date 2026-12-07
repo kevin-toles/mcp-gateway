@@ -69,7 +69,7 @@ class TestRouteTable:
         assert route.path == expected["path"], f"{tool_name}: expected path={expected['path']}, got {route.path}"
 
     def test_total_route_count_is_25(self, dispatcher):
-        assert len(dispatcher.routes) == 66  # 66: config held 75 at 074c231; f10cd48 retired AMVE's 9 routes
+        assert len(dispatcher.routes) == 64  # 64: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search
 
 
 class TestDispatchRouting:

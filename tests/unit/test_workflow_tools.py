@@ -119,7 +119,7 @@ class TestToolRegistryWorkflow:
 
         config_path = Path(__file__).resolve().parents[2] / "config" / "tools.yaml"
         registry = ToolRegistry(config_path)
-        assert len(registry.list_all()) == 70  # 70: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48)
+        assert len(registry.list_all()) == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
 
 
 EXPECTED_WORKFLOW_ROUTES = {
@@ -189,7 +189,7 @@ class TestWorkflowRouteTable:
         )
 
     def test_total_route_count_is_25(self, dispatcher):
-        assert len(dispatcher.routes) == 66  # 66: config held 75 at 074c231; f10cd48 retired AMVE's 9 routes
+        assert len(dispatcher.routes) == 64  # 64: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search
 
     @pytest.mark.parametrize("tool_name,expected", list(EXPECTED_WORKFLOW_ROUTES.items()))
     @pytest.mark.asyncio
@@ -1461,7 +1461,6 @@ EXPECTED_ALL_TOOL_NAMES = {
     "search_in",
     "find_code_pattern",
     # WBS-F7: Foundation search (scientific / theoretical layer)
-    "foundation_search",
     # Added in 592c71a (gateway overhaul): audit scan, CMS, inference, struct-analyzer (SAS), USS-rs
     "audit_codebase_scan",
     "cms_chunk",
@@ -1493,7 +1492,6 @@ EXPECTED_ALL_TOOL_NAMES = {
     "uss_graph_traverse",
     "uss_hydrate",
     "uss_ring_search",
-    "uss_scientific_search",
     # Added in 074c231: SDLC + validation-service tools
     "sdlc_execute",
     "validate_design_doc",
@@ -1527,7 +1525,7 @@ class TestToolsListWorkflow:
 
         async with Client(mcp_server) as client:
             tools = await client.list_tools()
-        assert len(tools) == 70  # 70: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); matches EXPECTED_ALL_TOOL_NAMES
+        assert len(tools) == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68; matches EXPECTED_ALL_TOOL_NAMES
 
     async def test_all_tool_names_present(self, mcp_server):
         from fastmcp import Client
