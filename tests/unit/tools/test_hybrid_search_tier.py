@@ -3,13 +3,13 @@ Unit tests for MCP gateway tier parameter exposure — WBS-TXS5.
 
 TDD RED phase: tests written before implementation.
 All tests in this file should FAIL until TXS5 GREEN phase adds:
-    - bloom_tier_filter, quality_tier_filter, bloom_tier_boost fields to HybridSearchInput
+    - bloom_tier_filter, bloom_tier_boost fields (quality_tier_filter retired, ETDI AC-.532) to HybridSearchInput
     - These params to the hybrid_search() handler signature
     - Conditional forwarding in the dispatch payload
 
 Acceptance Criteria:
 - AC-TXS5.1: hybrid_search MCP tool accepts bloom_tier_filter (list[int] 0-6)
-- AC-TXS5.2: hybrid_search MCP tool accepts quality_tier_filter (list[int] 1-3)
+- AC-TXS5.2: quality_tier_filter — retired by ETDI-1.0 AC-.532 (test_quality_tier_filter_retired.py)
 - AC-TXS5.3: hybrid_search MCP tool accepts bloom_tier_boost (bool, default True)
 - AC-TXS5.4: All three params forwarded to semantic-search dispatch payload
 - AC-TXS5.5: Omitting all new params produces backward-compatible payload
@@ -76,25 +76,7 @@ class TestBloomTierFilterSchema:
         assert m.bloom_tier_filter is None
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# AC-TXS5.2  quality_tier_filter accepted by HybridSearchInput
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestQualityTierFilterSchema:
-    """AC-TXS5.2: HybridSearchInput accepts quality_tier_filter (list[int] 1-3)."""
-
-    def test_quality_tier_filter_valid_values_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", quality_tier_filter=[1, 2])
-        assert m.quality_tier_filter == [1, 2]
-
-    def test_quality_tier_filter_none_by_default(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test")
-        assert m.quality_tier_filter is None
+# AC-TXS5.2 (quality_tier_filter) retired by ETDI-1.0 AC-.532 (§9 OQ#119, v0.470): see test_quality_tier_filter_retired.py.
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -153,27 +135,6 @@ class TestTierParamsForwardedInPayload:
 
         assert "bloom_tier_filter" in captured
         assert captured["bloom_tier_filter"] == [2, 3]
-
-    @pytest.mark.asyncio
-    async def test_quality_tier_filter_in_dispatch_payload(
-        self,
-        dispatcher: ToolDispatcher,
-        sanitizer: OutputSanitizer,
-    ) -> None:
-        from src.tools.hybrid_search import create_handler
-
-        captured: dict = {}
-
-        async def mock_transport(request: httpx.Request) -> httpx.Response:
-            captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
-
-        dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
-        handler = create_handler(dispatcher, sanitizer)
-        await handler(query="dependency injection", quality_tier_filter=[1])
-
-        assert "quality_tier_filter" in captured
-        assert captured["quality_tier_filter"] == [1]
 
     @pytest.mark.asyncio
     async def test_bloom_tier_boost_false_in_dispatch_payload(
@@ -289,18 +250,6 @@ class TestTierFilterValidation:
 
         with pytest.raises((ValidationError, ValueError)):
             HybridSearchInput(query="test", bloom_tier_filter=[-1])
-
-    def test_quality_tier_filter_value_0_raises_validation_error(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        with pytest.raises((ValidationError, ValueError)):
-            HybridSearchInput(query="test", quality_tier_filter=[0])
-
-    def test_quality_tier_filter_value_4_raises_validation_error(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        with pytest.raises((ValidationError, ValueError)):
-            HybridSearchInput(query="test", quality_tier_filter=[4])
 
 
 # ─────────────────────────────────────────────────────────────────────────────
