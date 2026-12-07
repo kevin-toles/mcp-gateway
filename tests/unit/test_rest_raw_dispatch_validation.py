@@ -115,14 +115,16 @@ def test_a_valid_read_only_cypher_dispatches_as_before():
     assert _sent(dispatcher)["cypher"] == "MATCH (n:Concept) RETURN n.name LIMIT 5"
 
 
-def test_a_key_the_model_does_not_declare_is_not_dispatched():
-    """Only the model's own fields go to the backend — as the model normalised the body, not the raw body."""
+def test_a_key_the_tool_does_not_declare_is_refused_never_dispatched(audit_path):
+    """Restated by ETDI-1.0.2429 (AC-ETDI-1.0.557, v0.509): the REST raw path runs the tool's own handler, which takes
+    no undeclared argument — refused as a coarse 400 like MCP and the handler tools, never silently dropped."""
     client, dispatcher = _rest()
     resp = client.post("/api/v1/tools/audit_corpus_search",
                        json={"query": "circuit breaker", "limit": 5, "not_a_field": "x"})
 
-    assert resp.status_code == 200, resp.text
-    assert "not_a_field" not in _sent(dispatcher)
+    assert (resp.status_code, resp.json()) == (400, {"error": "invalid_request"}), resp.text
+    dispatcher.dispatch.assert_not_awaited()
+    assert any("not_a_field" in e.get("error_detail", "") for e in _entries(audit_path))
 
 
 # ── one payload contract per tool: REST sends what MCP sends (orchestrator, after 32bda4a) ─────────────────────────
