@@ -509,7 +509,11 @@ class TestAuditOutcomeIsTheRealResult:
         assert (o["status"], o["error_code"]) == (("error", code) if code else ("success", None)), o
         assert o["input_hash"], o   # arguments hashed, as on every audit entry
 
-    def test_a_rest_call_whose_backend_returned_422_is_audited_as_an_error(self, tmp_path) -> None:
+    # ETDI-1.0.2424 (AC-ETDI-1.0.555, v0.505): the raw REST path runs the tool's model first, so an empty body to
+    # a2a_cancel_task (task_id required) is refused 400 before dispatch; a valid body still reaches the backend's 422.
+    @pytest.mark.parametrize(("body", "status_code"), [({}, 400), ({"task_id": "t-1"}, 422)],
+                             ids=["refused-by-its-model", "backend-422"])
+    def test_a_rest_call_whose_backend_returned_422_is_audited_as_an_error(self, tmp_path, body, status_code) -> None:
         from unittest.mock import AsyncMock, MagicMock
 
         from fastapi import FastAPI
@@ -529,9 +533,10 @@ class TestAuditOutcomeIsTheRealResult:
         app = FastAPI()
         app.include_router(create_tools_router(dispatcher))
         app.add_middleware(AuditMiddleware, log_path=str(log_path))
-        TestClient(app).post(f"/api/v1/tools/{tool}", json={})
+        assert tool == "a2a_cancel_task", tool   # the body above is written for it
+        TestClient(app).post(f"/api/v1/tools/{tool}", json=body)
         [entry] = [json.loads(line) for line in log_path.read_text().splitlines()]
-        assert (entry["status"], entry["status_code"]) == ("error", 422), (tool, entry)
+        assert (entry["status"], entry["status_code"]) == ("error", status_code), (tool, entry)
 
 
 # ETDI-1.0.1786 (AC-ETDI-1.0.451 reopened, v0.265): a failed backend call keeps its error_detail entry and its outcome

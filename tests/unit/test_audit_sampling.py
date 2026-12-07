@@ -268,10 +268,19 @@ def test_the_rest_routes_handler_tool_hands_its_arguments_and_result_to_the_full
 
 
 def test_the_rest_routes_dispatched_tool_hands_its_result_to_the_full_entry(tmp_path, audit_settings):
+    # ETDI-1.0.2424 (AC-ETDI-1.0.555, v0.505): the raw REST path runs the tool's model first; a2a_cancel_task without
+    # task_id is refused 400 invalid_request before dispatch, and the full entry still carries the redacted arguments
     entry = _rest_route_entry(tmp_path, None, {"error": "backend returned HTTP 422"}, status_code=422,
                               payload={"password": "p-test-not-real"})
-    assert entry["full"] is True and entry["full_reason"] == "error"
-    assert entry["result"] == {"error": "backend returned HTTP 422"} and entry["input"] == {"password": "[REDACTED]"}
+    assert entry["full"] is True and entry["full_reason"] == "error" and entry["status_code"] == 400
+    assert entry["result"] == {"error": "invalid_request"} and entry["input"] == {"password": "[REDACTED]"}
+
+
+def test_the_rest_routes_dispatched_tool_hands_a_backend_error_to_the_full_entry(tmp_path, audit_settings):
+    entry = _rest_route_entry(tmp_path, None, {"error": "backend returned HTTP 422"}, status_code=422,
+                              payload={"task_id": "t-1", "password": "p-test-not-real"})
+    assert entry["full"] is True and entry["full_reason"] == "error" and entry["status_code"] == 422
+    assert entry["result"] == {"error": "backend returned HTTP 422"} and entry["input"] == {"task_id": "t-1"}
 
 
 # ── .1958: monitoring traffic writes no entry ───────────────────────────
