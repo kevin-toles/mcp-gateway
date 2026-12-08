@@ -32,11 +32,14 @@ MANIFEST_PATH = REPO / "config" / "services.toml"
 COMPOSE_PATH = POC_ROOT / "docker-compose.platform.yml"
 
 PENDING_920 = pytest.mark.xfail(strict=True, reason="§7: set from the ETDI-1.0.920 answer-key run (Not Started); no value yet")
+# Native: CHAPTER_MAX_SHARE = 0.60, CHAPTER_CHECK_MIN_PAGES = 100 from the .920 key run (user 2026-12-08, AC-ETDI-1.0.663).
+REQUIRED_NATIVE = ["CODE_LINE_MODEL_DIR", "CHAPTER_MAX_SHARE", "CHAPTER_CHECK_MIN_PAGES"]
 REQUIRED = [
     "CODE_LINE_MODEL_DIR",
     pytest.param("CHAPTER_MAX_SHARE", marks=PENDING_920),
     pytest.param("CHAPTER_CHECK_MIN_PAGES", marks=PENDING_920),
 ]
+CHAPTER_VALUES = {"CHAPTER_MAX_SHARE": "0.60", "CHAPTER_CHECK_MIN_PAGES": "100"}
 
 
 def _hwc_argv(spawn: str) -> list[str]:
@@ -64,9 +67,14 @@ def _docker_env() -> dict[str, str]:
     return dict(e.split("=", 1) for e in env) if isinstance(env, list) else {k: str(v) for k, v in env.items()}
 
 
-@pytest.mark.parametrize("key", REQUIRED)
+@pytest.mark.parametrize("key", REQUIRED_NATIVE)
 def test_the_native_spawn_sets_each_required_cos_setting(key: str) -> None:
     assert _native_env().get(key), f"services.toml code-orchestrator spawn does not set {key}"
+
+
+@pytest.mark.parametrize("key", sorted(CHAPTER_VALUES))
+def test_the_native_spawn_sets_the_ruled_chapter_check_values(key: str) -> None:
+    assert _native_env().get(key) == CHAPTER_VALUES[key], (key, _native_env().get(key))
 
 
 @pytest.mark.parametrize("key", REQUIRED)
