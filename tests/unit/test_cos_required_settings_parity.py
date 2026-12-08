@@ -13,7 +13,7 @@ Each must be set in both:
   ai-platform-data/docker/docker-compose.platform.yml), read through POC_ROOT as test_dev_env_files.py does.
 
 Found 2026-11-30 (OQ#110 (b) step 6): neither mode set CODE_LINE_MODEL_DIR, so all 278 extract-book calls to the
-HWC-spawned COS returned 500. The two chapter settings have no value until .920 runs (no placeholder): strict xfail.
+HWC-spawned COS returned 500. The two chapter settings were strict xfail until the user ruled 0.60 plus 100 on 2026-12-08 (.920 key run).
 """
 
 from __future__ import annotations
@@ -31,14 +31,8 @@ POC_ROOT = Path(os.environ.get("POC_ROOT", REPO.parent))
 MANIFEST_PATH = REPO / "config" / "services.toml"
 COMPOSE_PATH = POC_ROOT / "docker-compose.platform.yml"
 
-PENDING_920 = pytest.mark.xfail(strict=True, reason="§7: set from the ETDI-1.0.920 answer-key run (Not Started); no value yet")
-# Native: CHAPTER_MAX_SHARE = 0.60, CHAPTER_CHECK_MIN_PAGES = 100 from the .920 key run (user 2026-12-08, AC-ETDI-1.0.663).
-REQUIRED_NATIVE = ["CODE_LINE_MODEL_DIR", "CHAPTER_MAX_SHARE", "CHAPTER_CHECK_MIN_PAGES"]
-REQUIRED = [
-    "CODE_LINE_MODEL_DIR",
-    pytest.param("CHAPTER_MAX_SHARE", marks=PENDING_920),
-    pytest.param("CHAPTER_CHECK_MIN_PAGES", marks=PENDING_920),
-]
+# CHAPTER_MAX_SHARE = 0.60, CHAPTER_CHECK_MIN_PAGES = 100 from the .920 key run (user 2026-12-08, AC-ETDI-1.0.663).
+REQUIRED = ["CODE_LINE_MODEL_DIR", "CHAPTER_MAX_SHARE", "CHAPTER_CHECK_MIN_PAGES"]
 CHAPTER_VALUES = {"CHAPTER_MAX_SHARE": "0.60", "CHAPTER_CHECK_MIN_PAGES": "100"}
 
 
@@ -67,7 +61,7 @@ def _docker_env() -> dict[str, str]:
     return dict(e.split("=", 1) for e in env) if isinstance(env, list) else {k: str(v) for k, v in env.items()}
 
 
-@pytest.mark.parametrize("key", REQUIRED_NATIVE)
+@pytest.mark.parametrize("key", REQUIRED)
 def test_the_native_spawn_sets_each_required_cos_setting(key: str) -> None:
     assert _native_env().get(key), f"services.toml code-orchestrator spawn does not set {key}"
 
@@ -80,6 +74,11 @@ def test_the_native_spawn_sets_the_ruled_chapter_check_values(key: str) -> None:
 @pytest.mark.parametrize("key", REQUIRED)
 def test_the_docker_service_sets_each_required_cos_setting(key: str) -> None:
     assert _docker_env().get(key), f"docker-compose.platform.yml code-orchestrator does not set {key}"
+
+
+@pytest.mark.parametrize("key", sorted(CHAPTER_VALUES))
+def test_the_docker_service_sets_the_ruled_chapter_check_values(key: str) -> None:
+    assert _docker_env().get(key) == CHAPTER_VALUES[key], (key, _docker_env().get(key))
 
 
 def test_docker_reads_the_same_bundle_as_native_through_a_read_only_bind() -> None:
