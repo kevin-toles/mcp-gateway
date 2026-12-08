@@ -65,7 +65,7 @@ class SemanticSearchInput(BaseModel):
     """
 
     query: str = Field(..., min_length=1, max_length=2000)
-    collection: str = Field(default="all", pattern=r"^(code|docs|textbooks|all)$")
+    collection: str = Field(default="all", pattern=r"^(code|docs|textbooks|chapters|all)$")
     top_k: int | None = Field(default=None, ge=1, le=100, description=_DESC_MAX_RESULTS)
     limit: int | None = Field(default=None, ge=1, le=100, description=_DESC_MAX_ALIAS)
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -96,7 +96,7 @@ class HybridSearchInput(BaseModel):
     """
 
     query: str = Field(..., min_length=1, max_length=2000)
-    collection: str = Field(default="all", pattern=r"^(code|docs|textbooks|all)$")
+    collection: str = Field(default="all", pattern=r"^(code|docs|textbooks|chapters|all)$")
     top_k: int | None = Field(default=None, ge=1, le=100, description=_DESC_MAX_RESULTS)
     limit: int | None = Field(default=None, ge=1, le=100, description=_DESC_MAX_ALIAS)
     semantic_weight: float = Field(default=0.7, ge=0.0, le=1.0)
@@ -106,10 +106,7 @@ class HybridSearchInput(BaseModel):
         default=None,
         description="Bloom cognitive tier filter for chapters (int 0-6: T0=0 … T6=6)",
     )
-    quality_tier_filter: list[int] | None = Field(
-        default=None,
-        description="CRE repo quality tier filter for code_chunks (1=flagship, 2=standard, 3=supplemental)",
-    )
+    # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
     bloom_tier_boost: bool = Field(
         default=True,
         description="Apply Bloom/CRE tier-based score boosting to results",
@@ -146,6 +143,33 @@ class HybridSearchInput(BaseModel):
         default=None,
         description="Custom keywords to boost relevance scoring in result fusion",
     )
+    # ── Code facets (ETDI v0.61 BEH-06.04 step 5) — code_chunks only ─────
+    structural_types: list[str] | None = Field(
+        default=None,
+        description="Code units whose structural types include any of these (e.g. ['http_endpoint', 'retry_loop'])",
+    )
+    tested_structural_types: list[str] | None = Field(
+        default=None,
+        description="Test units linked to code of any of these structural types (e.g. ['http_endpoint'])",
+    )
+    is_test_unit: bool | None = Field(
+        default=None,
+        description="True for test code only, False for non-test code only",
+    )
+    subject_subdomains: list[str] | None = Field(
+        default=None,
+        description="Test units whose subject (the code they test) is in any of these subdomains "
+        "(e.g. ['filesystems-implementation']) (ETDI v0.76)",
+    )
+    subject_domains: list[str] | None = Field(
+        default=None,
+        description="Test units whose subject is in any of these domains, including subjects set at domain level "
+        "only (e.g. ['web-development']) (ETDI v0.82)",
+    )
+    frameworks: list[str] | None = Field(
+        default=None,
+        description="Code units wired to any of these frameworks (e.g. ['flask']) (ETDI v0.82)",
+    )
 
     @field_validator("query", mode="before")
     @classmethod
@@ -163,16 +187,13 @@ class HybridSearchInput(BaseModel):
                     raise ValueError(msg)
         return v
 
-    @field_validator("quality_tier_filter", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def validate_quality_tier_filter(cls, v: list[int] | None) -> list[int] | None:
-        """Enforce CRE quality tier range 1-3."""
-        if v is not None:
-            for tier in v:
-                if tier < 1 or tier > 3:
-                    msg = f"quality_tier_filter value {tier} out of range 1-3"
-                    raise ValueError(msg)
-        return v
+    def refuse_quality_tier_filter(cls, data: Any) -> Any:
+        """quality_tier_filter is retired (AC-ETDI-1.0.532, §9 OQ#119): a call still carrying it is refused naming it."""
+        if isinstance(data, dict) and "quality_tier_filter" in data:
+            raise ValueError("quality_tier_filter is no longer supported; remove it")
+        return data
 
     @model_validator(mode="after")
     def normalize_result_count(self) -> "HybridSearchInput":
@@ -1149,10 +1170,7 @@ class KnowledgeRefineInput(BaseModel):
         default=None,
         description="Filter chapters by Bloom cognitive tier (0-6)",
     )
-    quality_tier_filter: list[int] | None = Field(
-        default=None,
-        description="Filter code_chunks by CRE quality tier (1=flagship, 2=standard, 3=supplemental)",
-    )
+    # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
     mmr_rerank: bool = Field(
         default=True,
         description="Apply MMR reranking for diversity within the single collection",
@@ -1172,14 +1190,13 @@ class KnowledgeRefineInput(BaseModel):
                     raise ValueError(f"bloom_tier_filter value {tier} out of range 0-6")
         return v
 
-    @field_validator("quality_tier_filter", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def validate_quality_tier(cls, v: list[int] | None) -> list[int] | None:
-        if v is not None:
-            for tier in v:
-                if tier < 1 or tier > 3:
-                    raise ValueError(f"quality_tier_filter value {tier} out of range 1-3")
-        return v
+    def refuse_quality_tier_filter(cls, data: Any) -> Any:
+        """quality_tier_filter is retired (AC-ETDI-1.0.532, §9 OQ#119): a call still carrying it is refused naming it."""
+        if isinstance(data, dict) and "quality_tier_filter" in data:
+            raise ValueError("quality_tier_filter is no longer supported; remove it")
+        return data
 
     @model_validator(mode="after")
     def normalize_result_count(self) -> "KnowledgeRefineInput":
@@ -1512,13 +1529,21 @@ class USSRingSearchInput(BaseModel):
     """Input for uss_ring_search — concentric ring search (Rings 1, 2, 3, 5; Ring 4 retired) with MMR fusion."""
 
     q: str = Field(..., min_length=1, max_length=2000)
-    collection: str = Field(default="")
+    # collection retired (AC-ETDI-1.0.543, v0.479): the rings route never read it; scope is the corpus selector
     # mmr_strategy retired (AC-ETDI-1.0.472, v0.296): MMR is always real cosine; USS-RS refuses the param
     # ETDI-1.0 v0.22 BEH-11.08: se (default) | theory | all; "" leaves the service default (se).
     scope: Literal["", "se", "theory", "all"] = Field(default="")
     # ETDI §9 OQ#69 (d): code plus diagrams beside a ring search (Ring 4 retired)
     include_code_chunks: bool = Field(default=False)
     include_diagrams: bool = Field(default=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_collection(cls, data: Any) -> Any:
+        """A call still carrying `collection` is refused naming it, never silently dropped (AC-ETDI-1.0.543)."""
+        if isinstance(data, dict) and "collection" in data:
+            raise ValueError("collection is no longer accepted by uss_ring_search; use scope (se, theory or all)")
+        return data
 
 
 class USSScientificSearchInput(BaseModel):

@@ -7,7 +7,7 @@ taxonomy-enhanced search parameters introduced in TXS3–TXS6.
 Acceptance Criteria:
 - AC-TXS7.1: bloom_tier_filter=[2,3] through MCP gateway returns only T2+T3 chapters
 - AC-TXS7.2: bloom_tier_boost=true produces tier-boosted scores
-- AC-TXS7.3: bloom_tier_filter + quality_tier_filter combined filtering
+- AC-TXS7.3: bloom_tier_filter + tier_boost combined filtering (quality_tier_filter retired, ETDI AC-.532)
 - AC-TXS7.4: expand_taxonomy forwarded to unified-search (expand_taxonomy support)
 - AC-TXS7.5: Backward compat — calls without new params work identically
 
@@ -171,7 +171,7 @@ class TestTierBoostViaGateway:
 
 
 class TestCombinedFiltersViaGateway:
-    """AC-TXS7.3: bloom_tier_filter + quality_tier_filter combined."""
+    """AC-TXS7.3: bloom_tier_filter + tier_boost combined (quality_tier_filter retired, ETDI AC-.532)."""
 
     @pytest.mark.asyncio
     async def test_combined_tier_filters_return_200(self, dispatcher: ToolDispatcher) -> None:
@@ -186,7 +186,6 @@ class TestCombinedFiltersViaGateway:
                 "limit": 10,
                 "alpha": 0.7,
                 "bloom_tier_filter": [2, 3],
-                "quality_tier_filter": [1],
                 "tier_boost": True,
             },
         )

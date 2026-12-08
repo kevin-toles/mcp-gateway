@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
-from src.tools._resolvers import resolve_shelf_collection
+from src.tools._resolvers import SHELF_GRANULARITY, granularity_for, resolve_shelf_collection
 
 TOOL_NAME = "search_in"
 
@@ -47,7 +47,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
         Args:
             query: The question or concept to search for.
             source: Knowledge shelf to search. One of:
-                - "textbooks" — textbook chapter prose (default)
+                - "textbooks" — book passages (default)
                 - "code" — code implementation examples
                 - "patterns" — design pattern / anti-pattern instances
                 - "diagrams" — architecture ASCII diagrams
@@ -63,6 +63,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "include_graph": True,
             "tier_boost": True,
         }
+        granularity = granularity_for(collection, SHELF_GRANULARITY)
+        if granularity:
+            payload["granularity"] = granularity
 
         result = await dispatcher.dispatch("knowledge_refine", payload)
         return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)

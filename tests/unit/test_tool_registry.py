@@ -384,5 +384,5 @@ class TestToolRegistryRealConfig:
         if not config_path.exists():
             pytest.skip("config/tools.yaml not yet created")
         registry = ToolRegistry(config_path)
-        assert registry.tool_count == 77
+        assert registry.tool_count == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
         assert {"ask", "search_in", "find_code_pattern"}.issubset(registry.tool_names())

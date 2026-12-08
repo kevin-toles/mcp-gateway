@@ -12,7 +12,7 @@ from src.models.schemas import SemanticSearchInput
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
-from src.tools._resolvers import resolve_search_collection
+from src.tools._resolvers import SEARCH_GRANULARITY, granularity_for, resolve_search_collection
 
 TOOL_NAME = "semantic_search"
 
@@ -49,6 +49,9 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # USS-RS /v1/search/hybrid has no score threshold and refuses unknown fields, so `threshold` is not sent (the
         # pre-2026-10-26 binary ignored `min_score`; the current one 422s it)
         payload.pop("threshold", None)
+        granularity = granularity_for(validated.collection, SEARCH_GRANULARITY)
+        if granularity:
+            payload["granularity"] = granularity
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

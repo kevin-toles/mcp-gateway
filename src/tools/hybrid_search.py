@@ -9,7 +9,7 @@ from src.models.schemas import HybridSearchInput
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
-from src.tools._resolvers import resolve_search_collection
+from src.tools._resolvers import SEARCH_GRANULARITY, granularity_for, resolve_search_collection
 
 TOOL_NAME = "hybrid_search"
 
@@ -25,7 +25,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         semantic_weight: float = 0.7,
         keyword_weight: float = 0.3,
         bloom_tier_filter: list[int] | None = None,
-        quality_tier_filter: list[int] | None = None,
         bloom_tier_boost: bool = True,
         # Graph control
         include_graph: bool = True,
@@ -37,6 +36,13 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         # Custom traversal / domain focus
         focus_areas: list[str] | None = None,
         focus_keywords: list[str] | None = None,
+        # Code facets (ETDI BEH-06.04 step 5) — applied to code_chunks
+        structural_types: list[str] | None = None,
+        tested_structural_types: list[str] | None = None,
+        is_test_unit: bool | None = None,
+        subject_subdomains: list[str] | None = None,
+        subject_domains: list[str] | None = None,
+        frameworks: list[str] | None = None,
     ) -> dict:
         """Combines semantic search with keyword matching for better precision.
 
@@ -52,7 +58,16 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                 - "all"       — search across all collections (default)
                 - "code"      — code implementation examples
                 - "docs"      — documentation
-                - "textbooks" — textbook chapter prose
+                - "textbooks" — book chapters
+            structural_types: code units whose structural types include any of these (e.g. ["http_endpoint"]).
+            tested_structural_types: test units linked to code of any of these types — "how to test an HTTP
+                endpoint" is is_test_unit=True plus tested_structural_types=["http_endpoint"].
+            is_test_unit: True for test code only, False for non-test code only.
+            subject_subdomains: test units whose subject — the code they test — is in any of these subdomains
+                (e.g. ["filesystems-implementation"]).
+            subject_domains: test units whose subject is in any of these domains, including a subject a framework
+                prior set at domain level only (e.g. ["web-development"]).
+            frameworks: code units wired to any of these frameworks (e.g. ["flask"]).
         """
         collection = resolve_search_collection(source)
         validated = HybridSearchInput(
@@ -62,7 +77,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             semantic_weight=semantic_weight,
             keyword_weight=keyword_weight,
             bloom_tier_filter=bloom_tier_filter,
-            quality_tier_filter=quality_tier_filter,
             bloom_tier_boost=bloom_tier_boost,
             include_graph=include_graph,
             mmr_rerank=mmr_rerank,
@@ -70,6 +84,12 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             expand_taxonomy=expand_taxonomy,
             focus_areas=focus_areas,
             focus_keywords=focus_keywords,
+            structural_types=structural_types,
+            tested_structural_types=tested_structural_types,
+            is_test_unit=is_test_unit,
+            subject_subdomains=subject_subdomains,
+            subject_domains=subject_domains,
+            frameworks=frameworks,
         )
         # Map MCP param names → semantic-search API param names
         payload: dict = {
@@ -85,16 +105,23 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
         }
+        granularity = granularity_for(validated.collection, SEARCH_GRANULARITY)
+        if granularity:
+            payload["granularity"] = granularity
         # Conditionally include tier filters (omit when None for backward compat)
         if validated.bloom_tier_filter is not None:
             payload["bloom_tier_filter"] = validated.bloom_tier_filter
-        if validated.quality_tier_filter is not None:
-            payload["quality_tier_filter"] = validated.quality_tier_filter
         # Conditionally include custom focus fields (omit when None)
         if validated.focus_areas is not None:
             payload["focus_areas"] = validated.focus_areas
         if validated.focus_keywords is not None:
             payload["focus_keywords"] = validated.focus_keywords
+        # Code facets (ETDI BEH-06.04 step 5): omitted when None so absent fields change nothing
+        for facet in ("structural_types", "tested_structural_types", "is_test_unit", "subject_subdomains",
+                      "subject_domains", "frameworks"):
+            value = getattr(validated, facet)
+            if value is not None:
+                payload[facet] = value
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
