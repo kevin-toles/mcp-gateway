@@ -116,3 +116,22 @@ def test_the_hwc_gateway_spawn_turns_auth_off_explicitly_for_dev(manifest):
     spawn = manifest["mcp-gateway"]["spawn"]
     before_uvicorn = spawn.split("uvicorn src.main:app")[0]
     assert "MCP_GATEWAY_AUTH_ENABLED=false" in before_uvicorn, spawn
+
+
+# ETDI-1.0.2566 (AC-ETDI-1.0.614, OQ#115 step 0): SAS refuses every caller-named path outside
+# STRUCT_ANALYZER_ALLOWED_ROOTS and, with nothing set, refuses all. The HWC spawn sets exactly the two roots today's
+# callers use (option (A)): the CRE root and the POC root. The spawn line is run the way the shim runs it
+# (src/manifest.rs spawn_cmd: ${POC_ROOT} expanded, wrapped in sh -c '...', shlex-split), with the binary swapped for
+# printenv, so the quoting is proved to keep the CRE root's spaces and brackets.
+def test_the_hwc_struct_analyzer_spawn_sets_exactly_the_two_allowed_roots(manifest):
+    import shlex
+    import subprocess
+
+    poc_root = "/Users/kevintoles/POC"
+    expanded = manifest["struct-analyzer"]["spawn"].replace("${POC_ROOT}", poc_root)
+    binary = "exec ./struct-analyzer serve"
+    assert binary in expanded, expanded
+    probe = expanded.replace(binary, "exec /usr/bin/printenv STRUCT_ANALYZER_ALLOWED_ROOTS")
+    out = subprocess.run(shlex.split(f"sh -c '{probe}'"), capture_output=True, text=True, timeout=10, check=False)
+    roots = out.stdout.rstrip("\n").split(":") if out.returncode == 0 else []
+    assert roots == ["/Volumes/TDS-Primary-SSD/Code Reference Engine [CRE]", poc_root], (out.returncode, out.stdout)
