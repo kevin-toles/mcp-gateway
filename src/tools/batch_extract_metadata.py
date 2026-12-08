@@ -35,6 +35,7 @@ from fastmcp import Context
 from src.models.schemas import BatchExtractMetadataInput
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
+from src.tools.foundation_vtf import foundation_vtf_path, is_theoretical_foundations
 
 TOOL_NAME = "extract_book_metadata"  # dispatches to CO /api/v1/workflows/extract-book
 PROGRESS_LOG = "/tmp/extraction_progress.log"  # noqa: S108
@@ -177,7 +178,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             file_pattern: Glob pattern for book files (default: *.json).
             skip_existing: Skip books that already have metadata output files.
             enable_summary: Whether to generate LLM summaries (default: False for speed).
-            vtf_path: Optional path to a custom validated_term_filter.json for this batch.
+            vtf_path: Optional path to a custom validated_term_filter.json for this batch; sent to COS as
+                options.vtf_path. Omitted: the Foundation VTF for a theoretical-foundations collection, else none.
         """
         validated = BatchExtractMetadataInput(
             input_dir=input_dir,
@@ -229,6 +231,14 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         _log_progress(header)
         _log_progress("=" * 60)
 
+        # COS reads the filter only at options.vtf_path: the caller's path unchanged, else the Foundation VTF for a
+        # theoretical-foundations collection, else none so the COS default applies (ETDI-1.0 §7, BEH-01.07).
+        options: dict = {"enable_summary": enable_summary}
+        if vtf_path:
+            options["vtf_path"] = vtf_path
+        elif is_theoretical_foundations(validated.input_dir):
+            options["vtf_path"] = foundation_vtf_path()
+
         # ── Extraction loop (mirrors original _run_extraction_loop()) ──
         book_results = []
         succeeded = 0
@@ -255,7 +265,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                     "input_path": book_path,
                     "output_path": out_path,
                     "chapters": None,  # let CO auto-detect
-                    "options": {"enable_summary": enable_summary},
+                    "options": options,
                 }
                 result = await dispatcher.dispatch(TOOL_NAME, payload)
                 body = sanitizer.sanitize(result.body)
