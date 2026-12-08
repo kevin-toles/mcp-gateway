@@ -19,6 +19,7 @@ from fastmcp import Context
 
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
+from src.tools.foundation_vtf import foundation_vtf_path, is_theoretical_foundations
 
 _CO_ENRICH_PATH = "/api/v1/workflows/enrich-book"
 LATEST_LINK = "/tmp/batch_enrich_latest.log"  # noqa: S108
@@ -62,11 +63,11 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             output_dir: Where to write *_enriched.json output files.
             taxonomy_path: Taxonomy JSON path (auto-discovers latest uber_taxonomy_v*.json if omitted).
             mode: Enrichment mode — "software" (default KB), "foundation" (scientific collections),
-                  or "auto" (detect from metadata_dir path: ext_metadata → foundation, else software).
-                  "foundation" automatically sets vtf_path, seed_concepts, classifier_enabled=False,
+                  or "auto" (detect from metadata_dir path: theoretical foundations collections → foundation,
+                  else software). "foundation" sets vtf_path to VTF_FOUNDATION_PATH, classifier_enabled=False,
                   graphcodebert_enabled=False unless the caller explicitly overrides them.
             vtf_path: Validated term filter JSON path. Explicit override; mode default applies if omitted.
-            seed_concepts: SBERT anchor concepts list. Explicit override; mode default applies if omitted.
+            seed_concepts: SBERT anchor concepts list. Explicit override only; no mode sets one (BEH-01.07).
             classifier_enabled: Enable HTC LightGBM classifier. Explicit override; mode default applies if omitted.
             graphcodebert_enabled: Enable GraphCodeBERT validation. Explicit override; mode default applies if omitted.
             resume: Skip books that already have an enriched output file (default: True).
@@ -82,37 +83,22 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         if not Path(metadata_dir).exists():
             return {"status": "error", "message": f"metadata_dir not found: {metadata_dir}"}
 
-        # Resolve mode: "auto" detects from path, otherwise use explicit value.
-        _esc_root = "/Users/kevintoles/POC/ai-platform-data"
-        _esc_vtf = f"{_esc_root}/data/ESC_validated_term_filter.json"
-        _foundation_seed: list[str] = []
-        try:
-            import importlib.util as _ilu
-
-            _spec = _ilu.spec_from_file_location("_fsc", f"{_esc_root}/data/foundation_seed_concepts.py")
-            if _spec and _spec.loader:
-                _mod = _ilu.module_from_spec(_spec)
-                _spec.loader.exec_module(_mod)  # type: ignore[union-attr]
-                _foundation_seed = list(getattr(_mod, "SEED_SCIENTIFIC_CONCEPTS", []))
-        except Exception:  # noqa: S110
-            pass
-
+        # Resolve mode: "auto" detects a theoretical-foundations collection from the path (ETDI-1.0 §7).
         _resolved_mode = mode
         if _resolved_mode == "auto":
-            _resolved_mode = "foundation" if "ext_metadata" in metadata_dir else "software"
+            _resolved_mode = "foundation" if is_theoretical_foundations(metadata_dir) else "software"
 
         if _resolved_mode == "foundation":
             # Apply foundation defaults for any param not explicitly overridden by caller.
             # Caller-supplied non-None values take precedence.
+            # The Foundation VTF on both COS legs, with no seed override (VTF_FOUNDATION_PATH, BEH-01.07).
             if vtf_path is None:
-                vtf_path = _esc_vtf
-            if seed_concepts is None:
-                seed_concepts = _foundation_seed or None
+                vtf_path = foundation_vtf_path()
             # classifier_enabled and graphcodebert_enabled default True in the signature;
             # only override them to False if the caller left them at their defaults (True).
             # There is no way to distinguish "caller passed True" from "default True" in Python,
             # so foundation mode always forces these off — callers who need them on must use
-            # mode="software" or mode="auto" with a non-ext_metadata path.
+            # mode="software" or mode="auto" with a path outside the theoretical-foundations collection.
             classifier_enabled = False
             graphcodebert_enabled = False
             # ADR-011 §5: derive raw_content_dir from metadata_dir if caller didn't supply it.
