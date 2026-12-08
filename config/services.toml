@@ -118,7 +118,10 @@ max_request_secs = 5400
 # Runs the prebuilt binary like every other service (venv / target/release): no
 # compiler at spawn. Rebuild after source changes:
 #   cd struct-analyzer-service && go build -o ./struct-analyzer ./cmd/struct-analyzer
-spawn = "cd ${POC_ROOT}/struct-analyzer-service && STRUCT_ANALYZER_PORT=:8088 exec ./struct-analyzer serve"
+# STRUCT_ANALYZER_ALLOWED_ROOTS (AC-ETDI-1.0.614, §7, option (A)): SAS reads only under these roots and refuses
+# every other caller-named path; unset refuses all. Double-quoted inside the shim's sh -c '...' so the CRE root's
+# spaces and brackets survive.
+spawn = "cd ${POC_ROOT}/struct-analyzer-service && STRUCT_ANALYZER_ALLOWED_ROOTS=\"/Volumes/TDS-Primary-SSD/Code Reference Engine [CRE]:${POC_ROOT}\" STRUCT_ANALYZER_PORT=:8088 exec ./struct-analyzer serve"
 
 # validation-service: rewritten from Python to Rust/axum. Binary reads PORT
 # env (defaults to 8090 — PORT=8091 is required).
