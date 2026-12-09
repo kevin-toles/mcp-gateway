@@ -72,8 +72,7 @@ tools:
     description: >
       General software-engineering question answered from the KB.
       Default entry point — automatically selects collections and query strategy.
-      Supports optional difficulty hint ("beginner", "intermediate", "advanced")
-      to constrain Bloom taxonomy tier.
+      There is no difficulty control.
     when_to_use: "Default starting point for any general or cross-cutting question. Start here, narrow with search_in or knowledge_refine if needed. Part of W-1, W-9."
     tier: bronze
     tags: [search, rag, facade]
