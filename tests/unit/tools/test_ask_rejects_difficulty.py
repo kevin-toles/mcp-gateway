@@ -156,3 +156,24 @@ async def test_an_ask_without_it_sends_no_bloom_filter_and_no_tier_boost():
     payload = dispatcher.dispatch.await_args.args[1]
     assert "bloom_tier_filter" not in payload
     assert "tier_boost" not in payload
+
+
+# ── follow-up: ask's registered input model (tool_registry "ask": AskInput) ──────────────────────────────────────────
+
+
+def test_the_ask_input_model_has_no_difficulty_field():
+    from src.models.schemas import AskInput
+
+    assert PARAM not in AskInput.model_fields
+    assert PARAM not in AskInput.model_json_schema()["properties"]
+
+
+@pytest.mark.parametrize("value", ["beginner", None], ids=["beginner", "null"])
+def test_the_ask_input_model_refuses_difficulty_with_the_named_error(value):
+    from src.core.errors import UnsupportedCapabilityError
+    from src.models.schemas import AskInput
+
+    with pytest.raises(UnsupportedCapabilityError) as caught:
+        AskInput(query="recursion", **{PARAM: value})
+    assert caught.value.parameter == PARAM
+    _assert_named_error(str(caught.value), PARAM)
