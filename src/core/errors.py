@@ -5,6 +5,7 @@ MCP2 introduces BackendUnavailableError and ToolTimeoutError.
 MCP7 adds StructuredErrorResponse and ResourceExhaustedError.
 """
 
+from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
 
@@ -67,6 +68,25 @@ class ResourceExhaustedError(MCPGatewayError):
         if detail:
             msg += f" — {detail}"
         super().__init__(msg)
+
+
+class UnsupportedCapabilityError(MCPGatewayError, ToolError):
+    """A call asked for a capability the platform does not offer — refused, never ignored, never retried.
+
+    ETDI §9 OQ#118 (c) (AC-ETDI-1.0.668, user 2026-12-08): the difficulty and Bloom-tier search controls are retired;
+    every entry point that took ``difficulty``, ``bloom_tier_filter`` or ``bloom_tier_boost`` refuses it with this one
+    named error. ``code`` is ``unsupported_capability``, ``http_status`` 400, ``retryable`` False; the message is
+    ``src.security.tool_errors.unsupported_capability_text``, the same words on every entry point. A ToolError, so an
+    MCP call that raises it fails (is_error) with the message as its text.
+    """
+
+    code = "unsupported_capability"
+    http_status = 400
+    retryable = False
+
+    def __init__(self, parameter: str, message: str) -> None:
+        self.parameter = parameter
+        super().__init__(message)
 
 
 class StructuredErrorResponse(BaseModel):

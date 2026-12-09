@@ -1,8 +1,10 @@
 """ask facade handler — MCP-F-1 (GREEN).
 
 Intent-level entry point for general software-engineering questions.
-Encapsulates all hybrid_search routing parameters; exposes only three
-parameters to FastMCP schema generation: query, max_results, difficulty.
+Encapsulates all hybrid_search routing parameters; exposes only two
+parameters to FastMCP schema generation: query, max_results. There is no difficulty control: difficulty is retired
+(ETDI §9 OQ#118 (c), AC-ETDI-1.0.668) and a call carrying it is refused with the named unsupported_capability error
+(src.security.tool_errors.refuse_retired_controls) before this handler runs.
 
 Reference: Shim layer decoupling pattern (CRE-3); enum-bounded routing
 signals (CRE-2); MCP JSON-RPC tool handler pattern (KB-1).
@@ -15,37 +17,6 @@ from src.security import tool_errors
 from src.tool_dispatcher import ToolDispatcher
 
 TOOL_NAME = "ask"
-
-# ── Difficulty → Bloom tier mapping ──────────────────────────────────────────
-
-_DIFFICULTY_MAP: dict[str, list[int]] = {
-    "beginner": [0, 1, 2],
-    "intermediate": [3, 4],
-    "advanced": [4, 5, 6],
-}
-
-
-def _resolve_difficulty(difficulty: str | None) -> list[int] | None:
-    """Map a human-readable difficulty label to a Bloom tier filter.
-
-    Args:
-        difficulty: One of "beginner", "intermediate", "advanced", or None.
-
-    Returns:
-        A list of Bloom tier integers, or None when no difficulty specified.
-
-    Raises:
-        ValueError: If the difficulty value is not recognised.
-    """
-    if difficulty is None:
-        return None
-    resolved = _DIFFICULTY_MAP.get(difficulty)
-    if resolved is None:
-        valid = ", ".join(f'"{k}"' for k in _DIFFICULTY_MAP)
-        msg = f"Unknown difficulty {difficulty!r}. Valid values: {valid}"
-        raise ValueError(msg)
-    return resolved
-
 
 # ── Difficulty filter with no tier to filter on (OQ#118 open) ────────────────────────────────────────────────────
 # bloom_tier_level has no source today (null on every chapter), so the exact payload filter matches nothing and an
@@ -82,9 +53,9 @@ async def _without_absent_tier(dispatcher: ToolDispatcher, payload: dict, filter
 
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
-    """Return an async handler with a 3-param signature for FastMCP schema generation.
+    """Return an async handler with a 2-param signature for FastMCP schema generation.
 
-    The returned handler exposes exactly: query, max_results, difficulty.
+    The returned handler exposes exactly: query, max_results.
     All other hybrid_search parameters are hardcoded and never appear in
     the FastMCP tools/list schema.
 
@@ -98,27 +69,21 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
     async def ask(
         query: str,
         max_results: int = 10,
-        difficulty: str | None = None,
     ) -> dict:
         """Answer a general software-engineering question from the knowledge base.
 
-        Uses hybrid search (semantic + keyword fusion). Optionally filter results by Bloom cognitive tier.
+        Uses hybrid search (semantic + keyword fusion). There is no difficulty control: results are not filtered or
+        ranked by difficulty or level.
 
         Args:
             query: The software-engineering question or concept to search for.
             max_results: Maximum number of results to return (default 10).
-            difficulty: Optional difficulty filter — "beginner", "intermediate",
-                        or "advanced". Constrains results by Bloom taxonomy tier.
         """
-        bloom_tier_filter = _resolve_difficulty(difficulty)
-
         validated = HybridSearchInput(
             query=query,
             top_k=max_results,
             mmr_rerank=False,
-            bloom_tier_boost=True,
             include_graph=True,
-            bloom_tier_filter=bloom_tier_filter,
         )
 
         payload: dict = {
@@ -126,16 +91,10 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "collection": validated.collection,
             "limit": validated.top_k,
             "mmr_rerank": validated.mmr_rerank,
-            "tier_boost": validated.bloom_tier_boost,
             "include_graph": validated.include_graph,
         }
-        if validated.bloom_tier_filter is not None:
-            payload["bloom_tier_filter"] = validated.bloom_tier_filter
 
         result = await dispatcher.dispatch("hybrid_search", payload)
-        body = tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
-        if bloom_tier_filter is None or not _is_empty(body):
-            return body
-        return await _without_absent_tier(dispatcher, payload, body, difficulty)
+        return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
     return ask

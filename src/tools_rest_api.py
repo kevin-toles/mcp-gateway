@@ -172,8 +172,14 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any], reques
     if request is not None:   # AC-ETDI-1.0.481: a full audit entry carries the arguments (secret values redacted)
         request.state.audit_input = payload
 
+    from src.core.errors import UnsupportedCapabilityError
+
     try:
+        tool_errors.refuse_retired_controls(tool_name, payload)   # AC-ETDI-1.0.668: before the handler, by name
         body = await handler(**payload)
+    except UnsupportedCapabilityError as exc:
+        tool_errors._audit_error(tool_name, exc.http_status, exc.code, {"refused": exc.parameter})
+        return JSONResponse(status_code=exc.http_status, content=tool_errors.unsupported_capability_body(exc))
     except (ValidationError, TypeError) as exc:
         tool_errors._audit_error(tool_name, 400, "invalid_request",
                                        {"refused": "bad argument on the REST route", "detail": str(exc)})

@@ -168,7 +168,7 @@ def _audit_outcome(tool: str, arguments: dict, coarse: str | None, ids: tuple = 
     entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=f"mcp:tools/call:{tool}",
                                input_data=arguments,
                                status=outcome,
-                               status_code=COARSE_HTTP_STATUS.get(coarse, 500) if coarse else 200, latency_ms=0.0,
+                               status_code=_error_http_status(coarse) if coarse else 200, latency_ms=0.0,
                                error_code=coarse, context=_request_context(),
                                mcp_session_id=ids[0], jsonrpc_id=ids[1])
     reason = full_entry_reason(errored=outcome == "error", empty=outcome == "empty", traced=_trace_requested())
@@ -200,6 +200,8 @@ def validation_error_middleware():
     from fastmcp.server.middleware import Middleware
     from pydantic import ValidationError
 
+    from src.core.errors import UnsupportedCapabilityError
+
     class _CleanValidationErrors(Middleware):
         async def on_call_tool(self, context, call_next):
             name = getattr(context.message, "name", "") or "unknown"
@@ -209,6 +211,11 @@ def validation_error_middleware():
                 raise ToolError(retired_text(name))
             token = begin_call()
             try:
+                try:   # AC-ETDI-1.0.668: a retired control is refused by name before any backend call
+                    refuse_retired_controls(name, arguments)
+                except UnsupportedCapabilityError as refused:
+                    _audit_outcome(name, arguments, UNSUPPORTED_CAPABILITY, _mcp_message_ids(context))
+                    raise ToolError(str(refused)) from None
                 return await self._call(context, call_next, name, arguments)
             finally:
                 end_call(token)
@@ -218,6 +225,10 @@ def validation_error_middleware():
             try:
                 result = await call_next(context)
             except Exception as exc:
+                refused = _pydantic_cause(exc, UnsupportedCapabilityError)
+                if refused is not None:   # AC-ETDI-1.0.668: the input model refused a retired control, same words
+                    _audit_outcome(name, arguments, UNSUPPORTED_CAPABILITY, ids)
+                    raise ToolError(str(refused)) from None
                 # pydantic's error itself (the handler's input model), or wrapped — fastmcp 3.4.0 as a ToolError,
                 # fastmcp 3.4.7 as fastmcp.exceptions.ValidationError, the pydantic error as its cause
                 invalid = _pydantic_cause(exc, ValidationError)
@@ -284,6 +295,46 @@ RETIRED_TOOLS: dict[str, str] = {
 def retired_text(tool: str) -> str:
     """What an agent reads when it calls a retired tool."""
     return f"{tool} is retired: use {RETIRED_TOOLS[tool]} instead"
+
+# ── Unsupported capability (§9 OQ#118 (c), AC-ETDI-1.0.668, user 2026-12-08) ─────────────────────────────────────
+# The difficulty and Bloom-tier search controls are retired. Every entry point that took one refuses it the same way:
+# one named, non-retryable 4xx error — never a silent ignore, a deprecation period or a fallback — before any backend
+# is called. Kept apart from the coarse vocabulary (OQ#103) and from the result states: it is the caller's request
+# for something that does not exist, not a failure, and retrying the same call can never succeed.
+UNSUPPORTED_CAPABILITY = "unsupported_capability"
+UNSUPPORTED_CAPABILITY_HTTP_STATUS = 400
+# The entry points that used to take a retired control, and the controls each refuses.
+RETIRED_CONTROLS_BY_TOOL: dict[str, tuple[str, ...]] = {"ask": ("difficulty",)}
+
+
+def unsupported_capability_text(parameter: str) -> str:
+    """What the caller reads, the same words on every entry point."""
+    return (f"{UNSUPPORTED_CAPABILITY}: {parameter} is not supported — difficulty and Bloom-tier search controls are "
+            f"retired. Remove {parameter} from the call; this error is not retryable, the same call is refused every "
+            f"time.")
+
+
+def unsupported_capability(parameter: str):
+    """The named error for ``parameter``."""
+    from src.core.errors import UnsupportedCapabilityError
+
+    return UnsupportedCapabilityError(parameter, unsupported_capability_text(parameter))
+
+
+def refuse_retired_controls(tool: str, arguments: Any) -> None:
+    """Raise the named error when a call carries a control its tool no longer takes (RETIRED_CONTROLS_BY_TOOL), any
+    value (null included): presence is the request."""
+    if not isinstance(arguments, dict):
+        return
+    for parameter in RETIRED_CONTROLS_BY_TOOL.get(tool, ()):
+        if parameter in arguments:
+            raise unsupported_capability(parameter)
+
+
+def unsupported_capability_body(exc: Any) -> dict:
+    """The REST body of the named error: its code, the parameter, not retryable, the MCP text."""
+    return {"error": exc.code, "parameter": exc.parameter, "retryable": exc.retryable, "message": str(exc)}
+
 
 # The HTTP status a coarse error answers with on the REST route.
 COARSE_HTTP_STATUS: dict[str, int] = {"invalid_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
@@ -358,3 +409,10 @@ def _audit_contract_gap(tool: str, status_code: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(entry.to_json() + "\n")
+
+
+def _error_http_status(code: str) -> int:
+    """The HTTP status an error code answers with: the coarse vocabulary plus the named unsupported_capability."""
+    if code == UNSUPPORTED_CAPABILITY:
+        return UNSUPPORTED_CAPABILITY_HTTP_STATUS
+    return COARSE_HTTP_STATUS.get(code, 500)
