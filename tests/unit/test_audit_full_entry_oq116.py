@@ -94,3 +94,50 @@ def test_the_input_is_cut_too_when_the_result_alone_does_not_bring_it_under(monk
     entry = make_full(_entry(), "error", {"code": "x = 1\n" * 2000}, {"error": "boom"})
     assert len(entry.to_json().encode()) <= 2000
     assert entry.input["truncated"] is True
+
+
+# ── .2742: the credential scrubber (values, whatever their key) ─────────
+
+# Made-up values in the shapes the scrubber targets; none is an issued credential.
+_FAKES = {
+    "bearer": "Bearer " + "abc123DEF456ghi789JKL0",
+    "jwt": "eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiJ4In0" + "." + "c2ln",
+    "aws_access_key": "AKIA" + "ABCDEFGHIJKLMNOP",
+    "openai": "sk-" + "proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4",
+    "anthropic": "sk-ant-" + "api03-" + "A1b2C3d4E5f6G7h8I9j0K1l2",
+    "github": "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
+    "gitlab": "glpat-" + "A1b2C3d4E5f6G7h8I9j0",
+    "slack": "xoxb-" + "1234567890-0987654321-A1b2C3d4E5f6",
+    "google": "AIza" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r",
+    "url_password": "postgresql://orders_app:" + "Winter2020$" + "@db.example.internal:5432/orders",
+    "private_key": "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END " + "PRIVATE KEY-----",
+}
+_SECRET_PARTS = {"bearer": "abc123DEF456ghi789JKL0", "url_password": "Winter2020$"}
+
+
+@pytest.mark.parametrize("kind", sorted(_FAKES))
+def test_a_credential_shaped_value_is_scrubbed_from_the_input_whatever_its_key(kind):
+    from src.security.audit import make_full
+
+    secret = _FAKES[kind]
+    entry = make_full(_entry(), "error", {"query": f"401 when I send {secret} please help", "limit": 10}, None)
+    line = entry.to_json()
+    assert _SECRET_PARTS.get(kind, secret) not in line
+    assert "[REDACTED:" in entry.input["query"] and entry.input["query"].startswith("401 when I send ")
+    assert entry.input["limit"] == 10
+
+
+def test_a_credential_in_the_result_body_is_scrubbed_too():
+    from src.security.audit import make_full
+
+    secret = _FAKES["aws_access_key"]
+    entry = make_full(_entry(), "trace", {"query": "x"}, {"results": [{"text": f"key id {secret} found"}]})
+    assert secret not in entry.to_json()
+
+
+def test_plain_text_is_not_scrubbed():
+    from src.security.audit import make_full
+
+    query = "REST vs gRPC: when should I choose one over the other? see https://example.org/docs and token budgets"
+    entry = make_full(_entry(), "empty", {"query": query, "max_tokens": 512}, {"results": []})
+    assert entry.input == {"query": query, "max_tokens": 512}
