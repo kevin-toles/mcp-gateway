@@ -71,6 +71,36 @@ _REDACTED: str = "[REDACTED]"
 _RESULT_LISTS: tuple[str, ...] = ("results", "items", "nodes", "hits")
 
 
+# ETDI §9 OQ#116 (e): credential-shaped values are replaced in full entries whatever their key (input and result).
+# Order matters: the private-key block and the vendor prefixes run before the generic bearer/JWT shapes.
+_CREDENTIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL)),
+    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}")),
+    ("openai_key", re.compile(r"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}")),
+    ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})")),
+    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
+    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")),
+    ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")),
+    ("url_password", re.compile(r"(?<=://)[^\s/:@]+:[^\s/@]+(?=@)")),
+)
+
+
+def scrub(data: Any) -> Any:
+    """*data* with every credential-shaped string value replaced by ``[REDACTED:<kind>]``, at any depth."""
+    if isinstance(data, str):
+        for kind, pattern in _CREDENTIAL_PATTERNS:
+            data = pattern.sub(f"[REDACTED:{kind}]", data)
+        return data
+    if isinstance(data, dict):
+        return {k: scrub(v) for k, v in data.items()}
+    if isinstance(data, list):
+        return [scrub(v) for v in data]
+    return data
+
+
 def redact(data: Any) -> Any:
     """*data* with the value of every secret-looking key replaced by ``[REDACTED]``, at any depth."""
     if isinstance(data, dict):
@@ -134,8 +164,8 @@ def make_full(entry: "AuditEntry", reason: str, input_data: Any, result: Any) ->
     """Turn a summary entry into its full entry: the arguments (secret values redacted) and the result body."""
     entry.full = True
     entry.full_reason = reason
-    entry.input = redact(input_data) if input_data is not None else None
-    entry.result = result
+    entry.input = scrub(redact(input_data)) if input_data is not None else None
+    entry.result = scrub(result)
     return _cap(entry)
 
 
