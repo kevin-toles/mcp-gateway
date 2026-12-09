@@ -1274,13 +1274,14 @@ class DiagramSearchInput(BaseModel):
 class AskInput(BaseModel):
     """Input for the `ask` facade tool — intent-level KB question.
 
-    Wraps ``hybrid_search`` with a friendly difficulty hint instead of
-    raw ``bloom_tier_filter`` integers.
+    Wraps ``hybrid_search``. There is no difficulty control: difficulty is retired (ETDI §9 OQ#118 (c),
+    AC-ETDI-1.0.668) and refused with the named unsupported_capability error.
     """
 
     query: str
     max_results: int = Field(default=10, ge=1, le=50)
-    difficulty: str | None = None
+
+    _retired_controls = model_validator(mode="before")(lambda cls, data: _refuse_retired_search_controls(data))
 
 
 class SearchInInput(BaseModel):
