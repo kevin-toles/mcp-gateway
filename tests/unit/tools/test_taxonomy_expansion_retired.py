@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # Every handler that dispatches a hybrid search, with the smallest valid arguments.
 CALLS = [
     ("ask", {"query": "fencing tokens"}),
-    ("ask", {"query": "fencing tokens", "difficulty": "beginner"}),
+    # ("ask", difficulty=…) dropped: difficulty is retired, refused as unsupported_capability (§9 OQ#118 (c))
     ("knowledge_search", {"query": "fencing tokens"}),
     ("hybrid_search", {"query": "fencing tokens"}),
     ("find_code_pattern", {"query": "retry with backoff"}),
