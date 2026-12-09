@@ -54,9 +54,17 @@ _MAX_SUMMARY_LEN: int = 200
 # (Phase 2) never exposes it.
 AUDIT_TRACE_HEADER: str = "x-audit-trace"
 _TRUE_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
-# Argument names whose values a full entry redacts, at any depth (the summary keeps only key names, AC-7.3)
-_SECRET_KEY = re.compile(r"pass(word)?|secret|token|api[_-]?key|authori[sz]ation|credential|cookie|private[_-]?key",
-                         re.IGNORECASE)
+# Argument names whose values a full entry redacts, at any depth (the summary keeps only key names, AC-7.3).
+# ETDI §9 OQ#116 (e): a fixed rule — the name, camelCase split to snake case, is secret when its last part (or the
+# whole name) is a secret word, so max_tokens, token_budget and tokens_consumed keep their values.
+_SECRET_KEY = re.compile(
+    r"(?:^|[_-])(?:pass|passwd|password|secret|token|api[_-]?key|authori[sz]ation|credentials?|cookie|"
+    r"private[_-]?key|secret[_-]?key|access[_-]?key)$")
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _is_secret_name(name: str) -> bool:
+    return bool(_SECRET_KEY.search(_CAMEL.sub("_", name).lower()))
 _REDACTED: str = "[REDACTED]"
 # A result body's collections, by USS-RS response shape: results (hybrid / search / foundation / scientific), items
 # (hydrate), nodes (graph traverse), hits (diagram search), ring_0 plus rings (ring search)
@@ -66,7 +74,7 @@ _RESULT_LISTS: tuple[str, ...] = ("results", "items", "nodes", "hits")
 def redact(data: Any) -> Any:
     """*data* with the value of every secret-looking key replaced by ``[REDACTED]``, at any depth."""
     if isinstance(data, dict):
-        return {k: _REDACTED if isinstance(k, str) and _SECRET_KEY.search(k) else redact(v) for k, v in data.items()}
+        return {k: _REDACTED if isinstance(k, str) and _is_secret_name(k) else redact(v) for k, v in data.items()}
     if isinstance(data, list):
         return [redact(v) for v in data]
     return data
