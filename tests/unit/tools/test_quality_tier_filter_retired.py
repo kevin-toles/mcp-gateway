@@ -127,14 +127,13 @@ async def test_a_direct_handler_call_carrying_it_is_refused_and_nothing_is_sent(
     dispatcher.dispatch.assert_not_awaited()
 
 
-# ── no payload to USS-RS carries it; the Bloom filter still goes ──────────────────────────────────────────────────
+# ── no payload to USS-RS carries it (the Bloom filter is retired too: §9 OQ#118 (c), AC-ETDI-1.0.668) ─────────────
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool", TOOLS)
-async def test_no_payload_carries_it_and_the_bloom_filter_still_goes(tool):
+async def test_no_payload_carries_it(tool):
     dispatcher = _dispatcher()
-    await _handler(tool, dispatcher)(query="dependency injection", bloom_tier_filter=[2, 3])
+    await _handler(tool, dispatcher)(query="dependency injection")
     payload = dispatcher.dispatch.await_args.args[1]
     assert FIELD not in payload
-    assert payload["bloom_tier_filter"] == [2, 3]

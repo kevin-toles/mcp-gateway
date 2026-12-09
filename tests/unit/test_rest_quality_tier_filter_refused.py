@@ -67,9 +67,10 @@ def test_a_rest_call_carrying_it_is_a_coarse_400_with_no_dispatch_and_the_audit_
 @pytest.mark.parametrize("tool", TOOLS)
 def test_the_same_call_without_it_dispatches_as_before(tool, admin):
     client, dispatcher = _rest(admin)
-    resp = client.post(f"/api/v1/tools/{tool}", json={"query": "dependency injection", "bloom_tier_filter": [2]})
+    # bloom_tier_filter no longer rides along: it is retired too (§9 OQ#118 (c), AC-ETDI-1.0.668)
+    resp = client.post(f"/api/v1/tools/{tool}", json={"query": "dependency injection"})
 
     assert resp.status_code == 200, resp.text
     dispatcher.dispatch.assert_awaited_once()
     payload = dispatcher.dispatch.await_args.args[1]
-    assert FIELD not in payload and payload["bloom_tier_filter"] == [2]
+    assert FIELD not in payload and payload["query"] == "dependency injection"

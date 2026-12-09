@@ -1,19 +1,13 @@
 """
 Unit tests for MCP gateway tier parameter exposure — WBS-TXS5.
 
-TDD RED phase: tests written before implementation.
-All tests in this file should FAIL until TXS5 GREEN phase adds:
-    - bloom_tier_filter, bloom_tier_boost fields (quality_tier_filter retired, ETDI AC-.532) to HybridSearchInput
-    - These params to the hybrid_search() handler signature
-    - Conditional forwarding in the dispatch payload
+The TXS5 tier parameters are all retired: quality_tier_filter by ETDI-1.0 AC-.532 (§9 OQ#119), bloom_tier_filter plus
+bloom_tier_boost by ETDI §9 OQ#118 (c) (AC-ETDI-1.0.668, user 2026-12-08).
 
 Acceptance Criteria:
-- AC-TXS5.1: hybrid_search MCP tool accepts bloom_tier_filter (list[int] 0-6)
+- AC-TXS5.1, 5.3, 5.4, 5.6: retired (OQ#118 (c)) — test_search_tools_reject_bloom_controls.py
 - AC-TXS5.2: quality_tier_filter — retired by ETDI-1.0 AC-.532 (test_quality_tier_filter_retired.py)
-- AC-TXS5.3: hybrid_search MCP tool accepts bloom_tier_boost (bool, default True)
-- AC-TXS5.4: All three params forwarded to semantic-search dispatch payload
-- AC-TXS5.5: Omitting all new params produces backward-compatible payload
-- AC-TXS5.6: Invalid bloom_tier_filter values ([7]) rejected with validation error
+- AC-TXS5.5: a call naming no tier parameter produces the basic payload with no tier filter
 """
 
 from __future__ import annotations
@@ -22,7 +16,6 @@ import json
 
 import httpx
 import pytest
-from pydantic import ValidationError
 
 from src.core.config import Settings
 from src.security.output_sanitizer import OutputSanitizer
@@ -43,119 +36,10 @@ def sanitizer() -> OutputSanitizer:
     return OutputSanitizer()
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# AC-TXS5.1  bloom_tier_filter accepted by HybridSearchInput
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestBloomTierFilterSchema:
-    """AC-TXS5.1: HybridSearchInput accepts bloom_tier_filter (list[int] 0-6)."""
-
-    def test_bloom_tier_filter_single_valid_value_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", bloom_tier_filter=[2])
-        assert m.bloom_tier_filter == [2]
-
-    def test_bloom_tier_filter_multiple_valid_values_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", bloom_tier_filter=[2, 3, 4])
-        assert m.bloom_tier_filter == [2, 3, 4]
-
-    def test_bloom_tier_filter_full_range_0_to_6_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", bloom_tier_filter=[0, 1, 2, 3, 4, 5, 6])
-        assert len(m.bloom_tier_filter) == 7
-
-    def test_bloom_tier_filter_none_by_default(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test")
-        assert m.bloom_tier_filter is None
-
-
+# AC-TXS5.1 (bloom_tier_filter), AC-TXS5.3 (bloom_tier_boost) and AC-TXS5.4 (forwarding them) are retired by ETDI
+# §9 OQ#118 (c) (AC-ETDI-1.0.668, user 2026-12-08): HybridSearchInput has neither field and a call carrying either is
+# refused with the named unsupported_capability error — see test_search_tools_reject_bloom_controls.py.
 # AC-TXS5.2 (quality_tier_filter) retired by ETDI-1.0 AC-.532 (§9 OQ#119, v0.470): see test_quality_tier_filter_retired.py.
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# AC-TXS5.3  bloom_tier_boost accepted by HybridSearchInput
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestBloomTierBoostSchema:
-    """AC-TXS5.3: HybridSearchInput accepts bloom_tier_boost (bool, default True)."""
-
-    def test_bloom_tier_boost_true_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", bloom_tier_boost=True)
-        assert m.bloom_tier_boost is True
-
-    def test_bloom_tier_boost_false_accepted(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test", bloom_tier_boost=False)
-        assert m.bloom_tier_boost is False
-
-    def test_bloom_tier_boost_defaults_to_true(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        m = HybridSearchInput(query="test")
-        assert m.bloom_tier_boost is True
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# AC-TXS5.4  All three params forwarded in dispatch payload
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestTierParamsForwardedInPayload:
-    """AC-TXS5.4: bloom_tier_filter, quality_tier_filter, bloom_tier_boost
-    are included in the payload dispatched to semantic-search-service."""
-
-    @pytest.mark.asyncio
-    async def test_bloom_tier_filter_in_dispatch_payload(
-        self,
-        dispatcher: ToolDispatcher,
-        sanitizer: OutputSanitizer,
-    ) -> None:
-        from src.tools.hybrid_search import create_handler
-
-        captured: dict = {}
-
-        async def mock_transport(request: httpx.Request) -> httpx.Response:
-            captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
-
-        dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
-        handler = create_handler(dispatcher, sanitizer)
-        await handler(query="design patterns", bloom_tier_filter=[2, 3])
-
-        assert "bloom_tier_filter" in captured
-        assert captured["bloom_tier_filter"] == [2, 3]
-
-    @pytest.mark.asyncio
-    async def test_bloom_tier_boost_false_in_dispatch_payload(
-        self,
-        dispatcher: ToolDispatcher,
-        sanitizer: OutputSanitizer,
-    ) -> None:
-        from src.tools.hybrid_search import create_handler
-
-        captured: dict = {}
-
-        async def mock_transport(request: httpx.Request) -> httpx.Response:
-            captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
-
-        dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
-        handler = create_handler(dispatcher, sanitizer)
-        await handler(query="patterns", bloom_tier_boost=False)
-
-        assert "tier_boost" in captured
-        assert captured["tier_boost"] is False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -231,25 +115,7 @@ class TestOmittingTierParameters:
         assert "alpha" in captured
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# AC-TXS5.6  Invalid bloom_tier_filter values rejected
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestTierFilterValidation:
-    """AC-TXS5.6: Out-of-range tier filter values are rejected."""
-
-    def test_bloom_tier_filter_value_7_raises_validation_error(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        with pytest.raises((ValidationError, ValueError)):
-            HybridSearchInput(query="test", bloom_tier_filter=[7])
-
-    def test_bloom_tier_filter_value_negative_raises_validation_error(self) -> None:
-        from src.models.schemas import HybridSearchInput
-
-        with pytest.raises((ValidationError, ValueError)):
-            HybridSearchInput(query="test", bloom_tier_filter=[-1])
+# AC-TXS5.6 (out-of-range bloom_tier_filter values) retired with the field (§9 OQ#118 (c), AC-ETDI-1.0.668).
 
 
 # ─────────────────────────────────────────────────────────────────────────────
