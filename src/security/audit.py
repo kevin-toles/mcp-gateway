@@ -136,6 +136,46 @@ def make_full(entry: "AuditEntry", reason: str, input_data: Any, result: Any) ->
     entry.full_reason = reason
     entry.input = redact(input_data) if input_data is not None else None
     entry.result = result
+    return _cap(entry)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"), default=str)
+
+
+def _marker(value: Any, room: int) -> dict:
+    """*value* replaced by a truncation marker of at most *room* JSON bytes where it can be: the original size, the
+    SHA-256 of the whole original, and as much of its JSON text as fits (ETDI §9 OQ#116 (e))."""
+    text = _json(value)
+    raw = text.encode()
+    marker = {"truncated": True, "original_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "kept": ""}
+    n = max(0, room - len(_json(marker).encode()))
+    while n > 0:
+        marker["kept"] = text[:n]
+        over = len(_json(marker).encode()) - room
+        if over <= 0:
+            break
+        n -= max(1, over)
+    else:
+        marker["kept"] = ""
+    return marker
+
+
+def _cap(entry: "AuditEntry") -> "AuditEntry":
+    """Cut a full entry larger than ``AUDIT_FULL_MAX_BYTES`` to the cap: the result first, then the input."""
+    from src.core.config import settings
+
+    cap = settings.AUDIT_FULL_MAX_BYTES
+    size = len(entry.to_json().encode())
+    for name in ("result", "input"):
+        if size <= cap:
+            break
+        value = getattr(entry, name)
+        if value is None:
+            continue
+        room = len(_json(value).encode()) - (size - cap)
+        setattr(entry, name, _marker(value, room))
+        size = len(entry.to_json().encode())
     return entry
 
 

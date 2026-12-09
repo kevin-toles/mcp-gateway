@@ -119,6 +119,7 @@ class Settings(BaseSettings):
     AUDIT_FULL_SAMPLE_RATE: float = 0.0  # share of plain successful calls that also write a full entry, at random
     AUDIT_FULL_ON_ERROR_OR_EMPTY: bool = True  # a full entry for every errored or empty call
     AUDIT_TRACE_ON_REQUEST: bool = True  # a full entry when the Admin caller sends X-Audit-Trace (Admin service only)
+    AUDIT_FULL_MAX_BYTES: int = 1048576  # ETDI §9 OQ#116 (e): largest full entry; a larger one is cut with a marker
 
     # ── Service shutdown / restart commands ──────────────────────────
     SERVICE_SHUTDOWN_COMMANDS: dict[str, str] = {
