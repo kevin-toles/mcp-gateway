@@ -303,8 +303,12 @@ def retired_text(tool: str) -> str:
 # for something that does not exist, not a failure, and retrying the same call can never succeed.
 UNSUPPORTED_CAPABILITY = "unsupported_capability"
 UNSUPPORTED_CAPABILITY_HTTP_STATUS = 400
-# The entry points that used to take a retired control, and the controls each refuses.
-RETIRED_CONTROLS_BY_TOOL: dict[str, tuple[str, ...]] = {"ask": ("difficulty",)}
+RETIRED_SEARCH_CONTROLS: tuple[str, ...] = ("difficulty", "bloom_tier_filter", "bloom_tier_boost")
+# The entry points that used to take a retired control — ask (difficulty), hybrid_search (bloom_tier_filter,
+# bloom_tier_boost), knowledge_search plus knowledge_refine (bloom_tier_filter) — each refusing all three, so they
+# reject the same way. Their input models refuse them too (src.models.schemas refuse_retired_search_controls).
+RETIRED_CONTROLS_BY_TOOL: dict[str, tuple[str, ...]] = {
+    tool: RETIRED_SEARCH_CONTROLS for tool in ("ask", "hybrid_search", "knowledge_search", "knowledge_refine")}
 
 
 def unsupported_capability_text(parameter: str) -> str:

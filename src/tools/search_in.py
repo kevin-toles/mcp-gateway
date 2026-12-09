@@ -61,7 +61,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
             "limit": max_results,
             "mmr_rerank": True,
             "include_graph": True,
-            "tier_boost": True,
         }
         granularity = granularity_for(collection, SHELF_GRANULARITY)
         if granularity:

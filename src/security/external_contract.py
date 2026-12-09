@@ -11,8 +11,9 @@ score, rank, ring number or ring grouping, `edge_type` or `path_types`, hybrid s
 `include_internal` query parameter retires from the external path; a traverse row is `id`, `label` plus `depth` only".
 
 Step 3 kept content: "passage text, level (`granularity` plus `bloom_tier_level`), subdomain, KF plus the chapter
-heading". Every item is rebuilt from the named fields below, so a field USS-RS adds later stays hidden unless it is
-added here. USS-RS's own responses stay complete: they are the internal contract (step 7).
+heading" — the level is `granularity` only since §9 OQ#118 (c) (AC-ETDI-1.0.668, v0.657) retired `bloom_tier_level`.
+Every item is rebuilt from the named fields below, so a field USS-RS adds later stays hidden unless it is added here.
+USS-RS's own responses stay complete: they are the internal contract (step 7).
 
 Ids are passed through as USS-RS sends them: they are neutral only when USS-RS runs with
 ``USS_NEUTRAL_ATTRIBUTION=true`` (step 3).
@@ -56,7 +57,6 @@ _KEPT: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("content", ("content",)),                                # passage text, code, diagram text
     (CHAPTER_HEADING_KEY, ("chapter_title",)),                # the chapter heading (a hit's `title` is its book)
     ("granularity", ("granularity",)),                        # level
-    ("bloom_tier_level", ("bloom_tier_level",)),              # level
     ("subdomain", ("subdomain", "primary_subdomain")),
     ("knowledge_function", ("knowledge_function", "primary_kf")),
     ("language", ("language",)),                              # code examples

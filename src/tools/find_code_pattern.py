@@ -49,7 +49,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
             "collection": collection,
             "limit": 10,
             "include_graph": True,
-            "tier_boost": True,
         }
         result = await dispatcher.dispatch("pattern_search", payload)
         return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)

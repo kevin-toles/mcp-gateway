@@ -1,5 +1,8 @@
 """hybrid_search tool handler — WBS-MCP8 / WBS-TXS5.
 
+The TXS5 tier controls are retired: bloom_tier_filter plus bloom_tier_boost (ETDI §9 OQ#118 (c), AC-ETDI-1.0.668) are
+refused with the named unsupported_capability error, and no tier_boost is sent.
+
 Accepts a human-readable ``source`` parameter and resolves it to the
 internal backend collection name via ``resolve_search_collection()``.
 Callers never see or need to know internal collection routing values.
@@ -24,8 +27,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         top_k: int = 10,
         semantic_weight: float = 0.7,
         keyword_weight: float = 0.3,
-        bloom_tier_filter: list[int] | None = None,
-        bloom_tier_boost: bool = True,
         # Graph control
         include_graph: bool = True,
         # MMR reranking (score/MMR traversal)
@@ -76,8 +77,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             top_k=top_k,
             semantic_weight=semantic_weight,
             keyword_weight=keyword_weight,
-            bloom_tier_filter=bloom_tier_filter,
-            bloom_tier_boost=bloom_tier_boost,
             include_graph=include_graph,
             mmr_rerank=mmr_rerank,
             mmr_lambda=mmr_lambda,
@@ -97,8 +96,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "collection": validated.collection,
             "limit": validated.top_k,
             "alpha": validated.semantic_weight,
-            # TXS5: always include tier_boost (bool) so downstream honours it
-            "tier_boost": validated.bloom_tier_boost,
             # Graph scoring
             "include_graph": validated.include_graph,
             # MMR reranking
@@ -108,9 +105,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         granularity = granularity_for(validated.collection, SEARCH_GRANULARITY)
         if granularity:
             payload["granularity"] = granularity
-        # Conditionally include tier filters (omit when None for backward compat)
-        if validated.bloom_tier_filter is not None:
-            payload["bloom_tier_filter"] = validated.bloom_tier_filter
         # Conditionally include custom focus fields (omit when None)
         if validated.focus_areas is not None:
             payload["focus_areas"] = validated.focus_areas

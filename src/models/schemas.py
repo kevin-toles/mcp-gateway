@@ -34,6 +34,19 @@ def _refuse_expansion(value: bool) -> bool:
     return value
 
 
+def _refuse_retired_search_controls(data: Any) -> Any:
+    """The difficulty and Bloom-tier search controls are retired (ETDI §9 OQ#118 (c), AC-ETDI-1.0.668): input carrying
+    one, any value, is refused with the named unsupported_capability error — the same error the MCP and REST entry
+    points answer — never silently ignored. Not a ValueError, so pydantic lets it through unchanged."""
+    from src.security.tool_errors import RETIRED_SEARCH_CONTROLS, unsupported_capability
+
+    if isinstance(data, dict):
+        for parameter in RETIRED_SEARCH_CONTROLS:
+            if parameter in data:
+                raise unsupported_capability(parameter)
+    return data
+
+
 class HealthResponse(BaseModel):
     """Response model for GET /health."""
 
@@ -101,16 +114,10 @@ class HybridSearchInput(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=100, description=_DESC_MAX_ALIAS)
     semantic_weight: float = Field(default=0.7, ge=0.0, le=1.0)
     keyword_weight: float = Field(default=0.3, ge=0.0, le=1.0)
-    # TXS5: Taxonomy-enhanced search parameters
-    bloom_tier_filter: list[int] | None = Field(
-        default=None,
-        description="Bloom cognitive tier filter for chapters (int 0-6: T0=0 … T6=6)",
-    )
-    # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
-    bloom_tier_boost: bool = Field(
-        default=True,
-        description="Apply Bloom/CRE tier-based score boosting to results",
-    )
+    # TXS5 tier parameters retired: quality_tier_filter (AC-ETDI-1.0.532, §9 OQ#119, v0.470), refused by
+    # refuse_quality_tier_filter; bloom_tier_filter plus bloom_tier_boost (AC-ETDI-1.0.668, §9 OQ#118 (c), v0.657),
+    # refused by refuse_retired_search_controls with the named unsupported_capability error
+    _retired_controls = model_validator(mode="before")(lambda cls, data: _refuse_retired_search_controls(data))
     # ── Graph control ──────────────────────────────────────────────────────
     include_graph: bool = Field(
         default=True,
@@ -175,17 +182,6 @@ class HybridSearchInput(BaseModel):
     @classmethod
     def sanitize_query(cls, v: str) -> str:
         return _sanitize_str_field(v)
-
-    @field_validator("bloom_tier_filter", mode="before")
-    @classmethod
-    def validate_bloom_tier_filter(cls, v: list[int] | None) -> list[int] | None:
-        """Enforce bloom tier range 0-6."""
-        if v is not None:
-            for tier in v:
-                if tier < 0 or tier > 6:
-                    msg = f"bloom_tier_filter value {tier} out of range 0-6"
-                    raise ValueError(msg)
-        return v
 
     @model_validator(mode="before")
     @classmethod
@@ -1116,24 +1112,13 @@ class KnowledgeSearchInput(BaseModel):
         le=1.0,
         description="MMR lambda: 0.0=max diversity, 1.0=max relevance",
     )
-    bloom_tier_filter: list[int] | None = Field(
-        default=None,
-        description="Filter chapters by Bloom cognitive tier (0=Foundational … 6=Innovation)",
-    )
+    # bloom_tier_filter retired (AC-ETDI-1.0.668, §9 OQ#118 (c), v0.657): refused with unsupported_capability
+    _retired_controls = model_validator(mode="before")(lambda cls, data: _refuse_retired_search_controls(data))
 
     @field_validator("query", mode="before")
     @classmethod
     def sanitize_query(cls, v: str) -> str:
         return _sanitize_str_field(v)
-
-    @field_validator("bloom_tier_filter", mode="before")
-    @classmethod
-    def validate_bloom_tier(cls, v: list[int] | None) -> list[int] | None:
-        if v is not None:
-            for tier in v:
-                if tier < 0 or tier > 6:
-                    raise ValueError(f"bloom_tier_filter value {tier} out of range 0-6")
-        return v
 
     @model_validator(mode="after")
     def normalize_result_count(self) -> "KnowledgeSearchInput":
@@ -1166,10 +1151,8 @@ class KnowledgeRefineInput(BaseModel):
     )
     limit: int | None = Field(default=None, ge=1, le=20, description=_DESC_MAX_RESULTS)
     top_k: int | None = Field(default=None, ge=1, le=20, description=_DESC_MAX_ALIAS_LIMIT)
-    bloom_tier_filter: list[int] | None = Field(
-        default=None,
-        description="Filter chapters by Bloom cognitive tier (0-6)",
-    )
+    # bloom_tier_filter retired (AC-ETDI-1.0.668, §9 OQ#118 (c), v0.657): refused with unsupported_capability
+    _retired_controls = model_validator(mode="before")(lambda cls, data: _refuse_retired_search_controls(data))
     # quality_tier_filter retired (AC-ETDI-1.0.532, §9 OQ#119, v0.470): refused by refuse_quality_tier_filter
     mmr_rerank: bool = Field(
         default=True,
@@ -1180,15 +1163,6 @@ class KnowledgeRefineInput(BaseModel):
     @classmethod
     def sanitize_query(cls, v: str) -> str:
         return _sanitize_str_field(v)
-
-    @field_validator("bloom_tier_filter", mode="before")
-    @classmethod
-    def validate_bloom_tier(cls, v: list[int] | None) -> list[int] | None:
-        if v is not None:
-            for tier in v:
-                if tier < 0 or tier > 6:
-                    raise ValueError(f"bloom_tier_filter value {tier} out of range 0-6")
-        return v
 
     @model_validator(mode="before")
     @classmethod

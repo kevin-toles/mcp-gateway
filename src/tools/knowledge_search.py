@@ -26,7 +26,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         expand_taxonomy: bool = False,
         mmr_rerank: bool = False,
         mmr_lambda: float = 0.5,
-        bloom_tier_filter: list[int] | None = None,
     ) -> dict:
         """Search all KB collections (textbooks, code, patterns).
 
@@ -41,8 +40,6 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
                 Useful when results from multiple collections are too similar.
             mmr_lambda: MMR tuning — 0.0=maximum diversity, 1.0=maximum relevance.
                 Only used when mmr_rerank=True.
-            bloom_tier_filter: Restrict chapter results to specific Bloom cognitive
-                tiers. E.g., [5, 6] for Evaluation/Innovation-tier only.
         """
         validated = KnowledgeSearchInput(
             query=query,
@@ -50,19 +47,15 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             expand_taxonomy=expand_taxonomy,
             mmr_rerank=mmr_rerank,
             mmr_lambda=mmr_lambda,
-            bloom_tier_filter=bloom_tier_filter,
         )
         payload: dict = {
             "query": validated.query,
             "collection": "all",
             "limit": validated.limit,
             "include_graph": True,
-            "tier_boost": True,
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
         }
-        if validated.bloom_tier_filter is not None:
-            payload["bloom_tier_filter"] = validated.bloom_tier_filter
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 
