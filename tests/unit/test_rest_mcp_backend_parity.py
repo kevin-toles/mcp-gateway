@@ -33,6 +33,12 @@ OVERRIDES = {
     "uss_fitness_batch": {"requests": [{"function_id": "fn-1"}]},
     "graph_query": {"cypher": "MATCH (n:Concept) RETURN n.name LIMIT 5"},
     "uss_graph_query": {"cypher": "MATCH (n:Concept) RETURN n.name LIMIT 5"},
+    # ETDI-1.0.2908/.2909 (AC-.703): the repo-level sa_* tools take a path or a snapshot, so no argument is
+    # required by signature any more; the path form keeps this parity check on what it checked before.
+    **{t: {"source_path": "/tmp/repo"} for t in ("sa_detect_patterns", "sa_detect_boundaries", "sa_detect_events",
+                                                  "sa_detect_messaging", "sa_detect_dead_code",
+                                                  "sa_extract_architecture", "sa_architecture_mapping_log")},
+    "sa_build_call_graph": {"source_paths": ["/tmp/repo"]},
 }
 
 
