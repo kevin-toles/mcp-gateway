@@ -289,43 +289,43 @@ tools:
   # Synergy workflows: W-2, W-3, W-4, W-5, W-11, W-12
 
   - name: sa_detect_patterns
-    description: "Detect architecture patterns in source code: microservices, monolith, layered, event-driven, CQRS, saga, etc. Returns pattern names, confidence scores, and evidence. Accepts source_path, language, exclude[]. Requires struct-analyzer (:8088)."
+    description: "Detect architecture patterns in source code: microservices, monolith, layered, event-driven, CQRS, saga, etc. Returns pattern names, confidence scores, and evidence. Accepts source_path, language, exclude[]. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "First step in architecture review — classify the architectural style before deeper analysis. Part of W-2 (step 1), W-9. Replaces amve_detect_patterns."
     tier: gold
     tags: [struct-analyzer, architecture, patterns, analysis]
 
   - name: sa_detect_boundaries
-    description: "Detect service and module boundaries: domain boundaries, coupling points, shared data, and cross-boundary dependencies. Returns boundary clarity scores and layer violation findings. Accepts source_path, language. Requires struct-analyzer (:8088)."
+    description: "Detect service and module boundaries: domain boundaries, coupling points, shared data, and cross-boundary dependencies. Returns boundary clarity scores and layer violation findings. Accepts source_path, language. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Service decomposition analysis. Identify where a monolith can be split or where boundaries are leaking. Part of W-2 (step 2), W-5. Replaces amve_detect_boundaries."
     tier: gold
     tags: [struct-analyzer, architecture, boundaries, analysis]
 
   - name: sa_detect_events
-    description: "Detect event-driven patterns: pub/sub contracts, domain events, event sourcing, CQRS event flows, event schema definitions. Isolated from messaging transport concerns. Accepts source_path, language. Requires struct-analyzer (:8088)."
+    description: "Detect event-driven patterns: pub/sub contracts, domain events, event sourcing, CQRS event flows, event schema definitions. Isolated from messaging transport concerns. Accepts source_path, language. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Audit event contract coverage. Identify orphaned event publishers or unhandled event types. Use together with sa_detect_messaging for full async-comms topology. Part of W-3 (step 1). Net-new — no AMVE equivalent."
     tier: gold
     tags: [struct-analyzer, architecture, events, async, cqrs]
 
   - name: sa_detect_messaging
-    description: "Detect message bus patterns: queue declarations, broker configurations, topic definitions, channel bindings. Transport-layer focus separate from event semantics. Accepts source_path, language. Requires struct-analyzer (:8088)."
+    description: "Detect message bus patterns: queue declarations, broker configurations, topic definitions, channel bindings. Transport-layer focus separate from event semantics. Accepts source_path, language. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Map async transport topology. Identify dead queues, undeclared channels, or missing consumer registrations. Use together with sa_detect_events for full async picture. Part of W-3 (step 2). Net-new — no AMVE equivalent."
     tier: gold
     tags: [struct-analyzer, architecture, messaging, async, broker]
 
   - name: sa_build_call_graph
-    description: "Build a call graph from source files. Returns nodes (functions/methods) and edges (call relationships) with fan-in/fan-out metrics. Accepts source_paths[], include_external, min_confidence (high|medium|low|unknown — drops weaker edges), repo_id, reference_paths[] (dependency sources read for what their macros inject, e.g. an Elixir deps/ checkout; never graphed). The response carries coverage notes, warnings and measured_accuracy per language. Requires struct-analyzer (:8088)."
+    description: "Build a call graph from source files. Returns nodes (functions/methods) and edges (call relationships) with fan-in/fan-out metrics. Accepts source_paths[], include_external, min_confidence (high|medium|low|unknown — drops weaker edges), repo_id, reference_paths[] (dependency sources read for what their macros inject, e.g. an Elixir deps/ checkout; never graphed). The response carries coverage notes, warnings and measured_accuracy per language. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Trace execution paths. Required prerequisite for sa_detect_dead_code — provides reachability context. Reveals coupling hotspots. Part of W-2 (step 3), W-3, W-4 (step 1). Replaces amve_build_call_graph."
     tier: gold
     tags: [struct-analyzer, architecture, call-graph, analysis]
 
   - name: sa_detect_dead_code
-    description: "Detect dead code: unused functions and unused imports. Uses call graph cross-reference for precision when call_graph_paths[] is provided — without the call graph, detection is conservative and produces more false positives. Accepts source_path, call_graph_paths[]. Requires struct-analyzer (:8088)."
+    description: "Detect dead code: unused functions and unused imports. Uses call graph cross-reference for precision when call_graph_paths[] is provided — without the call graph, detection is conservative and produces more false positives. Accepts source_path, call_graph_paths[]. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Codebase cleanup before refactor or migration. Always run sa_build_call_graph first for accurate results. Part of W-2 (step 4), W-4 (step 2). Replaces amve_detect_dead_code."
     tier: gold
     tags: [struct-analyzer, architecture, dead-code, unused-imports]
 
   - name: sa_extract_architecture
-    description: "Extract a full architecture snapshot from source code and compute a content-addressed SHA-256 fingerprint. Returns snapshot_sha, record_count, source_path, extraction_time_ms. REQUIRES SNAPSHOT_STORE_ENABLED=true in struct-analyzer config. Accepts source_path, root_path, language, workers, snapshot_id, repo_id. Requires struct-analyzer (:8088)."
+    description: "Extract a full architecture snapshot from source code and compute a content-addressed SHA-256 fingerprint. Returns snapshot_sha, record_count, source_path, extraction_time_ms. REQUIRES SNAPSHOT_STORE_ENABLED=true in struct-analyzer config. Accepts source_path, root_path, language, workers, snapshot_id, repo_id. Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Capture a dated baseline for drift detection. Must be called before sa_detect_drift in SHA-pair mode. Part of W-5 (step 1), W-11 (step 1). Replaces amve_extract_architecture."
     tier: gold
     tags: [struct-analyzer, architecture, snapshot, sha, content-addressed]
@@ -337,7 +337,7 @@ tools:
     tags: [struct-analyzer, architecture, drift, snapshot, comparison]
 
   - name: sa_architecture_mapping_log
-    description: "Generate a human-readable architecture mapping log for one or more source paths. Produces a narrative artifact describing current architecture state. Accepts source_path (string) or source_paths[] (array). Requires struct-analyzer (:8088)."
+    description: "Generate a human-readable architecture mapping log for one or more source paths. Produces a narrative artifact describing current architecture state. Accepts source_path (string) or source_paths[] (array). Or pass snapshot instead of a path for hosted intake (url plus commit, optional base_tree plus overlay, or fingerprint; design §5.2.3a); a snapshot plus a path is refused. Requires struct-analyzer (:8088)."
     when_to_use: "Produce a narrative report before capturing a baseline. Use as a readable companion to sa_extract_architecture. Part of W-5 (step 2), W-11 (documentation leg). Net-new — no AMVE equivalent."
     tier: silver
     tags: [struct-analyzer, architecture, mapping, log, report]

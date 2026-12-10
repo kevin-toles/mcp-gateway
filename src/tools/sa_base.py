@@ -6,6 +6,7 @@ dispatcher route. FastMCP derives the JSON schema from the function signature.
 
 from __future__ import annotations
 
+from src.models.schemas import _refuse_snapshot_with_path
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
 
@@ -18,11 +19,13 @@ def create_source_analysis_handler(
     """Factory for SA analysis tools that take source_path + language + exclude."""
 
     async def handler(
-        source_path: str,
+        source_path: str = "",
         language: str = "",
         exclude: list[str] | None = None,
+        snapshot: dict | None = None,
     ) -> dict:
-        payload: dict = {"source_path": source_path}
+        _refuse_snapshot_with_path(snapshot, source_path)
+        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
         if language:
             payload["language"] = language
         if exclude:
@@ -42,10 +45,12 @@ def create_dead_code_handler(
     """Factory for sa_detect_dead_code — source_path + optional call_graph_paths."""
 
     async def handler(
-        source_path: str,
+        source_path: str = "",
         call_graph_paths: list[str] | None = None,
+        snapshot: dict | None = None,
     ) -> dict:
-        payload: dict = {"source_path": source_path}
+        _refuse_snapshot_with_path(snapshot, source_path)
+        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
         if call_graph_paths:
             payload["call_graph_paths"] = call_graph_paths
         result = await dispatcher.dispatch(tool_name, payload)
@@ -63,16 +68,16 @@ def create_call_graph_handler(
     """Factory for sa_build_call_graph — source_paths[] + include_external + min_confidence + repo_id + reference_paths[]."""
 
     async def handler(
-        source_paths: list[str],
+        source_paths: list[str] | None = None,
         include_external: bool = False,
         min_confidence: str = "",
         repo_id: str = "",
         reference_paths: list[str] | None = None,
+        snapshot: dict | None = None,
     ) -> dict:
-        payload: dict = {
-            "source_paths": source_paths,
-            "include_external": include_external,
-        }
+        _refuse_snapshot_with_path(snapshot, source_paths)
+        payload: dict = {"snapshot": snapshot} if snapshot else {"source_paths": source_paths}
+        payload["include_external"] = include_external
         if min_confidence:
             payload["min_confidence"] = min_confidence
         if repo_id:
@@ -94,13 +99,15 @@ def create_extract_handler(
     """Factory for sa_extract_architecture."""
 
     async def handler(
-        source_path: str,
+        source_path: str = "",
         language: str = "",
         workers: int = 0,
         snapshot_id: str = "",
         repo_id: str = "",
+        snapshot: dict | None = None,
     ) -> dict:
-        payload: dict = {"source_path": source_path}
+        _refuse_snapshot_with_path(snapshot, source_path)
+        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
         if language:
             payload["language"] = language
         if workers:
@@ -154,9 +161,13 @@ def create_mapping_log_handler(
         source_path: str = "",
         source_paths: list[str] | None = None,
         language: str = "",
+        snapshot: dict | None = None,
     ) -> dict:
+        _refuse_snapshot_with_path(snapshot, source_path, source_paths)
         payload: dict = {}
-        if source_paths:
+        if snapshot:
+            payload["snapshot"] = snapshot
+        elif source_paths:
             payload["source_paths"] = source_paths
         elif source_path:
             payload["source_path"] = source_path

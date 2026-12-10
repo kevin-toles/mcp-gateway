@@ -1344,26 +1344,54 @@ class FoundationSearchInput(BaseModel):
 
 # ── Struct-Analyzer Input Models (Go :8088) ────────────────────────────
 
+# Hosted-intake snapshot (design §5.2.3a, §9 OQ#115 (c), AC-ETDI-1.0.703):
+# url + commit [+ base_tree + overlay], or fingerprint. Struct-analyzer checks
+# its shape; the Admin door passes it through unchanged. Two-door rule: the
+# Admin door keeps its path arguments, a snapshot plus a path is refused.
+SNAPSHOT_WITH_PATH_ERROR = "send either a snapshot or a path, not both (design §5.2.3a)"
 
-class SAAnalysisInput(BaseModel):
+
+def _refuse_snapshot_with_path(snapshot: dict | None, *paths: object) -> None:
+    """Exactly one source: a snapshot or a path (both or neither raises ValueError)."""
+    if snapshot and any(paths):
+        raise ValueError(SNAPSHOT_WITH_PATH_ERROR)
+    if not snapshot and not any(paths):
+        raise ValueError("one of snapshot or a path is required (design §5.2.3a)")
+
+
+class _SnapshotOrPath(BaseModel):
+    snapshot: dict | None = Field(default=None, description="Hosted-intake snapshot (design §5.2.3a).")
+
+    _path_fields: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        _refuse_snapshot_with_path(self.snapshot, *(getattr(self, f) for f in self._path_fields))
+        return self
+
+
+class SAAnalysisInput(_SnapshotOrPath):
     """Input for sa_detect_patterns, sa_detect_boundaries, sa_detect_events, sa_detect_messaging."""
 
-    source_path: str = Field(..., min_length=1, max_length=5000)
+    _path_fields = ("source_path",)
+    source_path: str = Field(default="", max_length=5000)
     language: str = Field(default="", description="Source language hint (go, python, etc.)")
     exclude: list[str] | None = Field(default=None, description="Glob patterns to exclude.")
 
 
-class SADeadCodeInput(BaseModel):
+class SADeadCodeInput(_SnapshotOrPath):
     """Input for sa_detect_dead_code."""
 
-    source_path: str = Field(..., min_length=1, max_length=5000)
+    _path_fields = ("source_path",)
+    source_path: str = Field(default="", max_length=5000)
     call_graph_paths: list[str] | None = Field(default=None)
 
 
-class SACallGraphInput(BaseModel):
+class SACallGraphInput(_SnapshotOrPath):
     """Input for sa_build_call_graph."""
 
-    source_paths: list[str] = Field(..., min_length=1)
+    _path_fields = ("source_paths",)
+    source_paths: list[str] = Field(default_factory=list)
     include_external: bool = Field(default=False)
     # Drop edges below this confidence; "" keeps every edge.
     min_confidence: Literal["", "high", "medium", "low", "unknown"] = Field(default="")
@@ -1372,10 +1400,11 @@ class SACallGraphInput(BaseModel):
     reference_paths: list[str] = Field(default_factory=list)
 
 
-class SAExtractArchitectureInput(BaseModel):
+class SAExtractArchitectureInput(_SnapshotOrPath):
     """Input for sa_extract_architecture."""
 
-    source_path: str = Field(..., min_length=1, max_length=5000)
+    _path_fields = ("source_path",)
+    source_path: str = Field(default="", max_length=5000)
     language: str = Field(default="")
     workers: int = Field(default=0, ge=0)
     snapshot_id: str = Field(default="")
@@ -1391,9 +1420,10 @@ class SADriftInput(BaseModel):
     snapshot_b_sha: str = Field(default="")
 
 
-class SAMappingLogInput(BaseModel):
-    """Input for sa_architecture_mapping_log — single or multiple paths."""
+class SAMappingLogInput(_SnapshotOrPath):
+    """Input for sa_architecture_mapping_log — single or multiple paths, or a snapshot."""
 
+    _path_fields = ("source_path", "source_paths")
     source_path: str = Field(default="")
     source_paths: list[str] | None = Field(default=None)
     language: str = Field(default="")
