@@ -3200,6 +3200,81 @@ llamacpp:requests_processing 0\n";
         assert_eq!(registry.get("dead-svc").unwrap().tier, ActivationTier::Hot);
     }
 
+    /// A stand-in that answers `/health` 200 at once but `/ready` 503 for its first `delay` seconds, then 200 —
+    /// the shape of COS warming its embedding profile (orchestrator 2026-12-10).
+    fn slow_ready_server_script() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join("hwc_slow_ready_server.py");
+        std::fs::write(
+            &path,
+            "import sys,time,http.server\n\
+             port=int(sys.argv[1]); delay=float(sys.argv[2]); t0=time.time()\n\
+             class H(http.server.BaseHTTPRequestHandler):\n\
+             \x20   def do_GET(self):\n\
+             \x20       ok = self.path != '/ready' or time.time()-t0 >= delay\n\
+             \x20       self.send_response(200 if ok else 503); self.end_headers(); self.wfile.write(b'ok' if ok else b'warming')\n\
+             \x20   def log_message(self,*a): pass\n\
+             http.server.HTTPServer(('127.0.0.1',port),H).serve_forever()\n",
+        )
+        .unwrap();
+        path
+    }
+
+    async fn answers_200(port: u16, path: &str) -> bool {
+        reqwest::get(format!("http://127.0.0.1:{port}{path}")).await.map(|r| r.status().is_success()).unwrap_or(false)
+    }
+
+    /// Wake contract (orchestrator 2026-12-10): `POST /activity/{svc}?wait=true` returns only once a woken service
+    /// can serve. A spawning wake returned on `health_path` while `ready_path` was still 503 — COS answered /health,
+    /// was still loading its embedding profile, and the first embed after the wake took 5.3–8.1 s live.
+    #[tokio::test]
+    #[serial]
+    async fn test_ensure_ready_spawning_wake_waits_for_ready_path_not_health() {
+        let port = free_port().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let cmd = format!("python3 {} {} 2.5", slow_ready_server_script().display(), port);
+        let mut entry = native_entry("warming-svc", port, cmd);
+        entry.ready_path = Some("/ready".to_string());
+        registry.register(entry);
+        let out = ensure_ready(&registry, "warming-svc", Duration::from_secs(20)).await;
+        let ready = answers_200(port, "/ready").await;
+        crate::spawn::kill_port_listeners(port).await;
+        assert_eq!(out, EnsureReady::Ready { spawned: true });
+        assert!(ready, "a spawning wake must not return before ready_path answers 200");
+        assert_eq!(registry.get("warming-svc").unwrap().tier, ActivationTier::Hot);
+    }
+
+    /// The spawn helper itself (also used by the activity-driven spawn and the health monitor's respawn) polls
+    /// `ready_path` when the manifest sets one.
+    #[tokio::test]
+    #[serial]
+    async fn test_spawn_polls_ready_path_when_set() {
+        let port = free_port().await;
+        let cmd = format!("python3 {} {} 2.5", slow_ready_server_script().display(), port);
+        let mut entry = native_entry("warming-spawn-svc", port, cmd);
+        entry.ready_path = Some("/ready".to_string());
+        let res = crate::spawn::spawn_service(&entry, "hybrid").await;
+        let ready = answers_200(port, "/ready").await;
+        crate::spawn::kill_port_listeners(port).await;
+        assert!(res.is_ok(), "{res:?}");
+        assert!(ready, "spawn must not return before ready_path answers 200");
+    }
+
+    /// Services without a ready_path keep today's behaviour: the spawn returns on health_path.
+    #[tokio::test]
+    #[serial]
+    async fn test_spawn_without_ready_path_returns_on_health() {
+        let port = free_port().await;
+        let cmd = format!("python3 {} {} 30", slow_ready_server_script().display(), port);
+        let entry = native_entry("health-only-svc", port, cmd);
+        assert!(entry.ready_path.is_none());
+        let started = std::time::Instant::now();
+        let res = crate::spawn::spawn_service(&entry, "hybrid").await;
+        let health = answers_200(port, &entry.health_path).await;
+        crate::spawn::kill_port_listeners(port).await;
+        assert!(res.is_ok(), "{res:?}");
+        assert!(health && started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
+    }
+
     #[tokio::test]
     #[serial]
     async fn test_ensure_ready_concurrent_callers_spawn_once() {
