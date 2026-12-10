@@ -89,7 +89,7 @@ async def test_a_non_empty_answer_makes_exactly_one_call_and_adds_no_marker():
 async def test_a_failed_call_fails_the_tool_call():
     ask, _ = _ask(_result({"error": "upstream exploded", "detail": "neo4j"}, status=503))
 
-    with pytest.raises(ToolError, match="unavailable"):
+    with pytest.raises(ToolError, match="upstream exploded"):   # v0.706 (AC-ETDI-1.0.715): USS-RS's own body
         await ask(query=QUERY)
 
 

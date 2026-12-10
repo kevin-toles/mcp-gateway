@@ -63,20 +63,28 @@ def test_the_error_codes_are_the_seven_plus_timeout_and_partial_is_not_one():
 # ── the Admin path: a backend 504 and a dispatcher timeout ────────────────────────────────────────────────────────
 
 
-def test_a_backend_504_is_timeout_with_its_text_audited(audit_path):
+# v0.706 correction (AC-ETDI-1.0.715, orchestrator 2026-12-10): coarse words are the dormant external contract's only;
+# the Admin path fails with the internal detail, the audit keeps the coarse code.
+def test_a_backend_504_fails_with_its_body_plus_a_timeout_audit_code(audit_path):
+    from src.core.errors import BackendErrorResult
     from src.security.tool_errors import checked
 
     body = {"error": "ring 2 exceeded 30000 ms on neo4j"}
-    assert checked(body, status_code=504, tool="hybrid_search") == {"error": "timeout"}
+    with pytest.raises(BackendErrorResult) as failed:
+        checked(body, status_code=504, tool="hybrid_search")
+    assert (failed.value.status_code, failed.value.body) == (504, body)
     entry = _entries(audit_path)[-1]
     assert entry["error_code"] == "timeout" and "neo4j" in entry["error_detail"]
 
 
 @pytest.mark.parametrize("status", [502, 503])
-def test_a_backend_502_or_503_stays_unavailable(status):
+def test_a_backend_502_or_503_fails_with_its_body(status):
+    from src.core.errors import BackendErrorResult
     from src.security.tool_errors import checked
 
-    assert checked({"error": "down"}, status_code=status, tool="hybrid_search") == {"error": "unavailable"}
+    with pytest.raises(BackendErrorResult) as failed:
+        checked({"error": "down"}, status_code=status, tool="hybrid_search")
+    assert (failed.value.status_code, failed.value.body) == (status, {"error": "down"})
 
 
 @pytest.mark.asyncio
@@ -85,21 +93,23 @@ def test_a_backend_502_or_503_stays_unavailable(status):
     (BackendUnavailableError("unified-search-rs", "HTTP 503"), "unavailable"),
     (BackendUnavailableError("unified-search-rs", "HTTP 429"), "rate_limited"),
 ], ids=["timeout", "503", "429"])
-async def test_a_dispatcher_exception_fails_the_call_with_its_coarse_code(exc, coarse, audit_path):
+@pytest.mark.parametrize("external", [False, True], ids=["admin", "external"])
+async def test_a_dispatcher_exception_fails_the_call_with_its_detail_on_admin_and_its_coarse_code_external(
+        exc, coarse, external, audit_path):
     from src.security.tool_errors import coarse_errors
 
-    @coarse_errors("hybrid_search")
+    @coarse_errors("hybrid_search", external=external)
     async def handler():
         raise exc
 
     with pytest.raises(ToolError) as caught:
         await handler()
-    assert str(caught.value) == coarse
+    assert str(caught.value) == (coarse if external else str(exc))
     assert _entries(audit_path)[-1]["error_code"] == coarse
 
 
 @pytest.mark.asyncio
-async def test_an_admin_mcp_call_that_times_out_is_an_error_saying_timeout():
+async def test_an_admin_mcp_call_that_times_out_is_an_error_naming_the_timeout():
     from fastmcp import Client
 
     from src.server import create_mcp_server
@@ -115,10 +125,10 @@ async def test_an_admin_mcp_call_that_times_out_is_an_error_saying_timeout():
         result = await client.call_tool("hybrid_search", {"query": "fencing tokens"}, raise_on_error=False)
 
     text = " ".join(getattr(c, "text", "") for c in result.content)
-    assert result.is_error and text == "timeout", text
+    assert result.is_error and text == "Tool 'hybrid_search' timed out after 30.0s", text
 
 
-def test_an_admin_rest_call_that_times_out_answers_504_timeout():
+def test_an_admin_rest_call_that_times_out_answers_504_naming_the_timeout():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -132,19 +142,22 @@ def test_an_admin_rest_call_that_times_out_answers_504_timeout():
     app.include_router(create_tools_router(dispatcher))
     resp = TestClient(app, raise_server_exceptions=False).post("/api/v1/tools/hybrid_search",
                                                                json={"query": "fencing tokens"})
-    assert (resp.status_code, resp.json()) == (504, {"error": "timeout"})
+    assert (resp.status_code, resp.json()) == (504, {"error": "Tool 'hybrid_search' timed out after 30.0s"})
 
 
 # ── one vocabulary: both paths map a timeout the same way ─────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
-def test_the_admin_path_and_the_external_contract_map_a_status_identically(status):
+def test_the_admin_path_keeps_the_body_while_the_external_contract_coarsens(status):
+    from src.core.errors import BackendErrorResult
     from src.security import external_contract, tool_errors
 
     body = {"error": "backend text"}
-    admin = tool_errors.checked(dict(body), status_code=status, tool="hybrid_search")
+    with pytest.raises(BackendErrorResult) as admin:
+        tool_errors.checked(dict(body), status_code=status, tool="hybrid_search")
+    assert admin.value.body == body
     external = external_contract.project(dict(body), status_code=status, tool="hybrid_search")
-    assert admin == external == {"error": "timeout" if status == 504 else "unavailable"}
+    assert external == {"error": "timeout" if status == 504 else "unavailable"}
     assert external_contract.coarse_error is tool_errors.coarse_error
     assert external_contract.coarse_errors is tool_errors.coarse_errors

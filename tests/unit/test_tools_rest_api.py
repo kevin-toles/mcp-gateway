@@ -57,13 +57,15 @@ def test_a_rest_call_with_a_bad_argument_gets_a_coarse_invalid_request_naming_no
     dispatcher.dispatch.assert_not_awaited()
 
 
-def test_a_uss_rs_error_on_the_rest_route_names_no_field():
+# v0.706 correction (AC-ETDI-1.0.715, orchestrator 2026-12-10): coarse words are the dormant external contract's only;
+# the Admin path fails with the internal detail, the audit keeps the coarse code.
+def test_a_uss_rs_error_on_the_rest_route_answers_its_status_plus_body():
     real_422 = {"error": "backend returned HTTP 422", "detail": "Failed to deserialize the JSON body into the target type: "
                 "top_k: unknown field `top_k`, expected one of `q`, `query`, `embedding`"}
     client, _ = _client(real_422, status=422)
     resp = client.post("/api/v1/tools/semantic_search", json={"query": "fencing tokens"})
-    assert resp.status_code == 400 and resp.json() == {"error": "invalid_request"}, resp.text
-    assert "top_k" not in resp.text and "deserialize" not in resp.text
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == {"tool": "semantic_search", "status_code": 422, "body": real_422}, resp.text
 
 
 @pytest.mark.skip(reason="Phase 2 Client-side service: the external contract is dormant in the Admin MCP Service (ETDI v0.275, user decision B1 (a), 2026-11-30)")

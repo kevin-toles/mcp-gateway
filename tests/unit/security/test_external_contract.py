@@ -223,7 +223,9 @@ def test_the_coarse_vocabulary_follows_the_http_status():
         504: "timeout"}   # ETDI-1.0.2332 (OQ#103 follow-up, v0.421): a backend timeout is `timeout`
 
 
-async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkeypatch):
+# v0.706 correction (AC-ETDI-1.0.715, orchestrator 2026-12-10): coarse words are the dormant external contract's only;
+# the Admin path fails with the internal detail, the audit keeps the coarse code.
+async def test_an_admin_tool_fails_with_uss_rs_own_error_body(tmp_path, monkeypatch):
     from src.security import external_contract, tool_errors
     from src.tools import graph_traverse
 
@@ -233,11 +235,11 @@ async def test_a_tool_returns_the_coarse_error_never_the_cypher(tmp_path, monkey
     dispatcher.dispatch = AsyncMock(return_value=MagicMock(body=copy.deepcopy(body), status_code=status))
     from fastmcp.exceptions import ToolError
 
-    # since AC-ETDI-1.0.450 the coarse error fails the call (ToolError, MCP is_error) instead of returning {"error": …}
+    # AC-ETDI-1.0.450: the error fails the call (ToolError, MCP is_error); AC-ETDI-1.0.715: with USS-RS's own body
     with pytest.raises(ToolError) as err:
         await graph_traverse.create_handler(dispatcher, OutputSanitizer())(start_nodes=["OAuth 2 in Action:ch19"])
-    assert str(err.value) == coarse
-    assert "Neo4j" not in str(err.value) and "Lexical" not in str(err.value)
+    assert (err.value.status_code, err.value.body) == (status, body)
+    assert "Lexical" in str(err.value)
 
 
 # ── Dispatcher exceptions reach the agent coarse too (same bug class as AC-ETDI-1.0.430; ids from f-5) ──────────────
@@ -259,8 +261,10 @@ _RAISED = [
 
 
 @pytest.mark.parametrize(("exc", "coarse", "detail"), _RAISED, ids=["503", "429", "refused", "timeout", "circuit"])
-async def test_a_dispatcher_exception_fails_the_tool_with_only_the_coarse_code(exc, coarse, detail, tmp_path,
-                                                                                monkeypatch):
+# v0.706 correction (AC-ETDI-1.0.715, orchestrator 2026-12-10): coarse words are the dormant external contract's only;
+# the Admin path fails with the internal detail, the audit keeps the coarse code.
+async def test_a_dispatcher_exception_fails_the_admin_tool_with_its_detail(exc, coarse, detail, tmp_path,
+                                                                            monkeypatch):
     from fastmcp.exceptions import ToolError
 
     from src.security import external_contract, tool_errors
@@ -272,12 +276,14 @@ async def test_a_dispatcher_exception_fails_the_tool_with_only_the_coarse_code(e
     dispatcher.dispatch = AsyncMock(side_effect=exc)
     with pytest.raises(ToolError) as raised:
         await uss_ring_search.create_handler(dispatcher, OutputSanitizer())(q=FIXTURE["query"])
-    assert str(raised.value) == coarse
+    assert str(raised.value) == str(exc)
     entry = json.loads(log.read_text().splitlines()[-1])
     assert (entry["tool"], entry["error_code"]) == ("uss_ring_search", coarse) and detail in entry["error_detail"]
 
 
-async def test_the_agent_sees_is_error_with_the_coarse_code_and_no_service_name(tmp_path, monkeypatch):
+# v0.706 correction (AC-ETDI-1.0.715, orchestrator 2026-12-10): coarse words are the dormant external contract's only;
+# the Admin path fails with the internal detail, the audit keeps the coarse code.
+async def test_the_admin_agent_sees_is_error_naming_the_service(tmp_path, monkeypatch):
     from fastmcp import Client
 
     from src.security import external_contract, tool_errors
@@ -292,8 +298,8 @@ async def test_the_agent_sees_is_error_with_the_coarse_code_and_no_service_name(
     async with Client(server) as client:
         result = await client.call_tool("uss_ring_search", {"q": FIXTURE["query"]}, raise_on_error=False)
     text = " ".join(getattr(c, "text", "") for c in result.content)
-    assert result.is_error and "unavailable" in text
-    assert "unified-search-rs" not in text and "HTTP 503" not in text and "Backend" not in text, text
+    assert result.is_error, text
+    assert "unified-search-rs" in text and "HTTP 503" in text, text
 
 
 # ── .1734 (AC-ETDI-1.0.433, v0.255): an error_detail audit entry names who asked ────────────────────────────────────
@@ -364,7 +370,7 @@ def test_an_error_audit_entry_carries_the_callers_sub_tier_tenant_and_ip(tmp_pat
         finally:
             server.should_exit = True
             thread.join(timeout=10)
-    assert '"isError":true' in reply and "unified-search-rs" not in reply, reply
+    assert '"isError":true' in reply and "unified-search-rs" in reply, reply   # v0.706: Admin names the service
     entries = [json.loads(line) for line in log.read_text().splitlines()]
     # the error-detail entry, plus (AC-ETDI-1.0.451) the call's outcome entry, both naming the caller
     [entry] = [e for e in entries if e["tool"] == "uss_ring_search"]
@@ -474,7 +480,7 @@ async def test_a_projected_backend_error_is_an_mcp_error():
                                                            "relationship_types": ["SIMILAR_TO'"]}, raise_on_error=False)
     text = " ".join(getattr(c, "text", "") for c in result.content)
     assert result.is_error, text
-    assert "invalid_request" in text and "relationship type" not in text, text
+    assert "relationship type" in text and '"status_code": 400' in text, text   # v0.706: Admin keeps USS-RS's body
 
 
 # ── ETDI-1.0.2330 (AC-ETDI-1.0.520, v0.419): the hybrid visible-key allow-list plus the named chapter-heading key ─────
