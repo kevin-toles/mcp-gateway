@@ -70,6 +70,12 @@ GATEWAY_TOOLS = {
     "analyze_taxonomy_coverage",
 }
 
+# The registered set today (ETDI-1.0.2917, AC-ETDI-1.0.501): the gateway has grown past the 16
+# legacy-parity tools above; the canonical registered set (68 tools after §9 OQ#124 retired
+# foundation_search plus uss_scientific_search, ETDI-1.0.2419) — the same count
+# tests/unit/test_tool_registry.py asserts on the real config.
+REGISTERED_TOOL_COUNT = 68
+
 # Mapping: legacy tool → gateway tool that supersedes it
 LEGACY_TO_GATEWAY_MAP = {
     # server.py tools
@@ -129,20 +135,20 @@ class TestLegacyToolMapping:
 class TestToolRegistryParity:
     """Verify mcp-gateway ToolRegistry covers all gateway tools."""
 
-    def test_registry_loads_all_16_tools(self) -> None:
-        """ToolRegistry loads exactly 16 tools from config/tools.yaml."""
+    def test_registry_loads_the_registered_set(self) -> None:
+        """ToolRegistry loads the canonical registered set from config/tools.yaml (ETDI-1.0.2917)."""
         from src.tool_registry import ToolRegistry
 
         registry = ToolRegistry(_TOOLS_YAML)
-        assert registry.tool_count == 16
+        assert registry.tool_count == REGISTERED_TOOL_COUNT
 
-    def test_registry_tool_names_match_gateway_set(self) -> None:
-        """ToolRegistry tool names match the expected GATEWAY_TOOLS set."""
+    def test_registry_keeps_every_gateway_parity_tool(self) -> None:
+        """Every legacy-parity gateway tool stays registered (parity is coverage, ETDI-1.0.2917)."""
         from src.tool_registry import ToolRegistry
 
         registry = ToolRegistry(_TOOLS_YAML)
         registered_names = registry.tool_names()
-        assert registered_names == GATEWAY_TOOLS
+        assert GATEWAY_TOOLS <= registered_names, GATEWAY_TOOLS - registered_names
 
     def test_every_legacy_tool_has_registry_coverage(self) -> None:
         """Every legacy tool's gateway equivalent is in the registry."""
@@ -178,17 +184,21 @@ class TestMCPServerParity:
         """MCP server identifies as mcp-gateway."""
         assert mcp_server.name == "mcp-gateway"
 
-    def test_mcp_server_exposes_16_tools(self, mcp_server) -> None:
-        """MCP server has exactly 16 registered tools."""
-        # FastMCP stores tools in _tool_manager
-        tools = mcp_server._tool_manager._tools
-        assert len(tools) == 16
+    async def test_mcp_server_exposes_the_registered_set(self, mcp_server) -> None:
+        """MCP server exposes every registered tool (ETDI-1.0.2917; in-memory client, no port)."""
+        from fastmcp import Client
 
-    def test_mcp_server_tool_names_cover_gateway_set(self, mcp_server) -> None:
-        """MCP server tool names match GATEWAY_TOOLS."""
-        tools = mcp_server._tool_manager._tools
-        tool_names = set(tools.keys())
-        assert tool_names == GATEWAY_TOOLS
+        async with Client(mcp_server) as client:
+            tools = await client.list_tools()
+        assert len(tools) == REGISTERED_TOOL_COUNT
+
+    async def test_mcp_server_tool_names_cover_gateway_set(self, mcp_server) -> None:
+        """MCP server tool names cover GATEWAY_TOOLS (ETDI-1.0.2917: superset, not equality)."""
+        from fastmcp import Client
+
+        async with Client(mcp_server) as client:
+            tool_names = {t.name for t in await client.list_tools()}
+        assert GATEWAY_TOOLS <= tool_names, GATEWAY_TOOLS - tool_names
 
     def test_run_agent_function_handles_legacy_functions(self) -> None:
         """run_agent_function can invoke any legacy agent function by name.
@@ -248,16 +258,16 @@ class TestLiveGatewayParity:
         async with Client("http://localhost:8087/mcp") as client:
             yield client
 
-    async def test_tools_list_returns_16_tools(self, mcp_client) -> None:
-        """tools/list returns exactly 16 tools from live gateway."""
+    async def test_tools_list_returns_the_registered_set(self, mcp_client) -> None:
+        """tools/list returns every registered tool from the live gateway (ETDI-1.0.2917)."""
         tools = await mcp_client.list_tools()
-        assert len(tools) == 16
+        assert len(tools) == REGISTERED_TOOL_COUNT
 
     async def test_tools_list_names_match_gateway_set(self, mcp_client) -> None:
         """tools/list tool names match GATEWAY_TOOLS."""
         tools = await mcp_client.list_tools()
         names = {t.name for t in tools}
-        assert names == GATEWAY_TOOLS
+        assert GATEWAY_TOOLS <= names, GATEWAY_TOOLS - names
 
     async def test_every_tool_has_description(self, mcp_client) -> None:
         """Every tool has a non-empty description."""
