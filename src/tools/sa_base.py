@@ -6,9 +6,19 @@ dispatcher route. FastMCP derives the JSON schema from the function signature.
 
 from __future__ import annotations
 
+from src.core.errors import BackendRefusalError, refusal_code
 from src.models.schemas import _refuse_snapshot_with_path
 from src.security.output_sanitizer import OutputSanitizer
 from src.tool_dispatcher import ToolDispatcher
+
+
+def _body_or_refusal(result, sanitizer: OutputSanitizer) -> dict:
+    """The sanitized body, or — for a struct-analyzer refusal (an error status whose body names an error code) — a
+    failed call carrying that code plus reason (AC-ETDI-1.0.712; MCP is_error, REST the backend's own status)."""
+    body = sanitizer.sanitize(result.body)
+    if result.status_code >= 400 and refusal_code(body) is not None:
+        raise BackendRefusalError(result.status_code, body)
+    return body
 
 
 def create_source_analysis_handler(
@@ -31,7 +41,7 @@ def create_source_analysis_handler(
         if exclude:
             payload["exclude"] = exclude
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -54,7 +64,7 @@ def create_dead_code_handler(
         if call_graph_paths:
             payload["call_graph_paths"] = call_graph_paths
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -85,7 +95,7 @@ def create_call_graph_handler(
         if reference_paths:
             payload["reference_paths"] = reference_paths
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -117,7 +127,7 @@ def create_extract_handler(
         if repo_id:
             payload["repo_id"] = repo_id
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -144,7 +154,7 @@ def create_drift_handler(
         else:
             payload = {"before": snapshot_a, "after": snapshot_b}
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -174,7 +184,7 @@ def create_mapping_log_handler(
         if language:
             payload["language"] = language
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -195,7 +205,7 @@ def create_platform_scan_handler(
         if workers:
             payload["workers"] = workers
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -222,7 +232,7 @@ def create_batch_scan_handler(
         if baseline_json:
             payload["baseline_json"] = baseline_json
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -248,7 +258,7 @@ def create_fitness_eval_handler(
         if snapshot:
             payload["snapshot"] = snapshot
         result = await dispatcher.dispatch(tool_name, payload)
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler
@@ -263,7 +273,7 @@ def create_fitness_list_handler(
 
     async def handler() -> dict:
         result = await dispatcher.dispatch(tool_name, {}, method="GET")
-        return sanitizer.sanitize(result.body)
+        return _body_or_refusal(result, sanitizer)
 
     handler.__name__ = tool_name
     return handler

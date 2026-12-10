@@ -13,6 +13,32 @@ class MCPGatewayError(Exception):
     """Base exception for all mcp-gateway errors."""
 
 
+def refusal_code(body: object) -> str | None:
+    """The error code of a backend's deliberate refusal body, or None (AC-ETDI-1.0.712).
+
+    A refusal is a JSON object naming its error with a non-empty string ``code`` (SAS intake errors:
+    ``{"code": "intake_disabled", "error": "<reason>"}``). A bare ``{"error": "unavailable"}`` is not one: a 503 saying
+    only that is a transient outage and stays retried (test_circuit_breaker test_retries_on_503).
+    """
+    if not isinstance(body, dict):
+        return None
+    value = body.get("code")
+    return value if isinstance(value, str) and value.strip() else None
+
+
+class BackendRefusalError(ToolError):
+    """A backend answered with a deliberate refusal (AC-ETDI-1.0.712): the MCP call fails (is_error) carrying the
+    refusal's code plus reason, while the REST tools route answers with the backend's own status plus body
+    (AC-ETDI-1.0.465). Never raised for a transport failure: that stays BackendUnavailableError."""
+
+    def __init__(self, status_code: int, body: dict) -> None:
+        self.status_code = status_code
+        self.body = body
+        self.code = refusal_code(body) or "error"
+        reason = body.get("error") if isinstance(body.get("error"), str) and body.get("error") != self.code else ""
+        super().__init__(f"{self.code}: {reason}" if reason else self.code)
+
+
 class BackendUnavailableError(MCPGatewayError):
     """Raised when an HTTP connection to a backend service fails.
 

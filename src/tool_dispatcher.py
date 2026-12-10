@@ -26,7 +26,7 @@ from src.ai_platform_metrics import TOOL_CALLS_TOTAL
 from src.core.config import SLA_TIMEOUT, Settings
 from src.core.keys import normalize_service_key
 from src.core.service_key import make_service_key
-from src.core.errors import BackendUnavailableError, CircuitOpenError, ToolTimeoutError
+from src.core.errors import BackendUnavailableError, CircuitOpenError, ToolTimeoutError, refusal_code
 from src.core.idle_timeout import get_tracker, record_dispatch_for_promotion
 from src.resilience.circuit_breaker import CircuitBreakerRegistry
 
@@ -577,6 +577,9 @@ class ToolDispatcher:
 
     # HTTP status codes that are safe to retry
     _RETRYABLE_STATUS_CODES = frozenset({502, 503, 504, 429})
+    # AC-ETDI-1.0.712: of those, the ones a backend may answer as a deliberate refusal with a named error code; a 429
+    # stays a back-off signal (retried, then coarse rate_limited)
+    _REFUSAL_STATUS_CODES = frozenset({502, 503, 504})
 
     def __init__(self, settings: Settings, *, admin: bool = False) -> None:
         self._settings = settings
@@ -952,6 +955,22 @@ class ToolDispatcher:
             )
             elapsed_ms = (time.monotonic() - start) * 1000
 
+            if response.status_code in self._REFUSAL_STATUS_CODES:
+                # AC-ETDI-1.0.712: a 502/503/504 whose JSON body names an error code is the backend's deliberate
+                # refusal (SAS intake_disabled), not a transport failure: it goes back once with its body intact — no
+                # retry, no HWC auto-start, plus no breaker failure (the backend answered).
+                try:   # the backend's own JSON only: _parse_body would wrap a bare text body in a synthetic error
+                    body = response.json()
+                except ValueError:
+                    body = None
+                if refusal_code(body) is not None:
+                    await cb.on_success()
+                    return DispatchResult(
+                        status_code=response.status_code,
+                        body=body,
+                        headers=dict(response.headers),
+                        elapsed_ms=round(elapsed_ms, 2),
+                    )
             if response.status_code in self._RETRYABLE_STATUS_CODES:
                 return await self._handle_retryable_status(
                     cb,
