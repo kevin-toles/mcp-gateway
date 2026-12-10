@@ -192,6 +192,22 @@ def _pydantic_cause(exc: BaseException, kind: type) -> Any:
     return None
 
 
+def _audit_code(exc: Exception) -> str:
+    """The audit entry's error_code for a failed MCP call: the coarse code of the backend's status when the call
+    failed with the backend's own detail (AC-ETDI-1.0.714/.715 — BackendErrorResult, or a dispatcher failure carrying
+    http_status), the coarse word itself when that is what failed the call, else internal_error. The audit vocabulary
+    stays the coarse set whatever the agent sees."""
+    from fastmcp.exceptions import ToolError
+
+    from src.core.errors import BackendErrorResult
+
+    if isinstance(exc, BackendErrorResult):
+        return coarse_error(exc.status_code)
+    if isinstance(getattr(exc, "http_status", None), int):
+        return coarse_error(exc.http_status)
+    return str(exc) if isinstance(exc, ToolError) and str(exc) in COARSE_HTTP_STATUS else "internal_error"
+
+
 def validation_error_middleware():
     """FastMCP middleware: a tool call refused for its arguments — by FastMCP's own signature check (a missing or
     wrongly typed argument) or by the handler's input model — reaches the agent as ``_validation_text`` (AC-ETDI-1.0.448),
@@ -235,7 +251,7 @@ def validation_error_middleware():
                 if invalid is not None:
                     _audit_outcome(name, arguments, "invalid_request", ids)
                     raise ToolError(_validation_text(invalid)) from None
-                coarse = str(exc) if isinstance(exc, ToolError) and str(exc) in COARSE_HTTP_STATUS else "internal_error"
+                coarse = _audit_code(exc)
                 _audit_outcome(name, arguments, coarse, ids)
                 raise
             failed = bool(getattr(result, "is_error", False))
@@ -245,12 +261,14 @@ def validation_error_middleware():
     return _CleanValidationErrors()
 
 
-def coarse_errors(tool: str):
-    """Decorate a tool handler so a dispatcher exception fails the call with only its coarse code (step 8, v0.252).
+def coarse_errors(tool: str, *, external: bool = False):
+    """Decorate a tool handler so a dispatcher exception fails the call (MCP is_error, AC-8.3).
 
-    BackendUnavailableError, ToolTimeoutError and CircuitOpenError name the backend service, its status or the
-    timeout; the call still fails (MCP is_error, AC-8.3) but carries only ``rate_limited`` (an HTTP 429) or
-    ``unavailable``, and the exception's message goes to the audit entry's ``error_detail``. Input validation errors
+    On the Admin service (the default) the call fails with the dispatcher's own message — the service plus status or
+    the timeout, gateway text with no library text — so the agent sees the internal detail (AC-ETDI-1.0.715, v0.706:
+    Admin returns the full internal shape, BEH-11.11 step 8 v0.275). Only the dormant external contract
+    (``external=True``, Phase 2) coarsens it to ``rate_limited`` (an HTTP 429), ``timeout`` or ``unavailable`` (step
+    8, v0.252). Either way the exception's message goes to the audit entry's ``error_detail``. Input validation errors
     are the caller's own input and still raise unchanged.
     """
     import functools
@@ -270,7 +288,9 @@ def coarse_errors(tool: str):
                 status = 429 if limited else 504 if isinstance(exc, ToolTimeoutError) else 503
                 coarse = coarse_error(status)   # rate_limited, timeout (OQ#103 follow-up, v0.421) or unavailable
                 _audit_error(tool, status, coarse, {"exception": type(exc).__name__, "message": str(exc)})
-                raise ToolError(coarse) from None
+                failed = ToolError(coarse if external else str(exc))
+                failed.http_status = status   # the REST tools route answers with it
+                raise failed from None
             if isinstance(out, dict) and set(out) == {"error"} and out["error"] in COARSE_HTTP_STATUS:
                 raise ToolError(out["error"])   # AC-ETDI-1.0.450: a projected backend error fails the call (is_error)
             return out
@@ -348,15 +368,18 @@ COARSE_HTTP_STATUS: dict[str, int] = {"invalid_request": 400, "unauthorized": 40
 
 def checked(body: Any, collection: str = "", status_code: int = 200, tool: str = "") -> Any:
     """A USS-RS response for the Admin service: the full internal body as it came, unless it is an error — an error
-    status, or an error body with no results — which becomes a coarse error with its text audit-logged (AC-.430). The
-    caller's ``coarse_errors`` then fails the call (AC-.450). ``collection`` is accepted for the handlers' existing call
+    status, or an error body with no results — which fails the call (is_error, AC-.450) as BackendErrorResult carrying
+    the status plus USS-RS's own body, audit-logged too (AC-.430; AC-ETDI-1.0.715, v0.706: no coarse word on Admin). ``collection`` is accepted for the handlers' existing call
     shape and not used (it was the dormant contract's content-type hint)."""
     is_error_body = isinstance(body, dict) and "error" in body and not any(
         k in body for k in ("results", "ring_0", "rings", "nodes", "items"))
     if status_code >= 400 or is_error_body:
-        coarse = coarse_error(status_code if status_code >= 400 else 500)
-        _audit_error(tool, status_code, coarse, body)
-        return {"error": coarse}
+        from src.core.errors import BackendErrorResult
+
+        status = status_code if status_code >= 400 else 500
+        _audit_error(tool, status_code, coarse_error(status), body)
+        # AC-ETDI-1.0.715 (v0.706): the Admin call fails (is_error) with USS-RS's own body, not a coarse word
+        raise BackendErrorResult(status, body)
     if tool in SEARCH_TOOLS:
         return _search_status(body, tool, status_code)
     return body

@@ -185,9 +185,13 @@ async def _run_external(handler, tool_name: str, payload: dict[str, Any], reques
         tool_errors._audit_error(tool_name, 400, "invalid_request",
                                        {"refused": "bad argument on the REST route", "detail": str(exc)})
         return JSONResponse(status_code=400, content={"error": "invalid_request"})
+    except BackendErrorResult as exc:   # AC-ETDI-1.0.715: USS-RS's error answers with its own status plus body
+        return JSONResponse(status_code=exc.status_code,
+                            content={"tool": tool_name, "status_code": exc.status_code, "body": exc.body})
     except ToolError as exc:
-        coarse = str(exc)
-        return JSONResponse(status_code=tool_errors.COARSE_HTTP_STATUS.get(coarse, 500), content={"error": coarse})
+        message = str(exc)
+        status = getattr(exc, "http_status", None) or tool_errors.COARSE_HTTP_STATUS.get(message, 500)
+        return JSONResponse(status_code=status, content={"error": message})
     if request is not None:   # AC-ETDI-1.0.481: and the result body, which decides an empty call
         request.state.audit_result = body
     if isinstance(body, dict) and set(body) == {"error"}:
