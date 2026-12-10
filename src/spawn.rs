@@ -98,15 +98,18 @@ async fn spawn_service_inner(entry: &ServiceEntry, deployment_mode: &str) -> Res
     } else {
         entry.port
     };
+    // A woken service must be able to serve (BEH-12.06 wake contract): poll its readiness endpoint when the manifest
+    // declares one (COS answers /health while still loading its embedding profile; /ready waits for it), else health.
+    let check_path = entry.ready_path.as_deref().unwrap_or(&entry.health_path);
 
     // Step 3: Spawn based on resolved runtime
     match resolved {
         ServiceRuntime::Native { spawn_cmd, .. } => {
             let mut child = spawn_native_process(&spawn_cmd, &entry.name)?;
             let pid = child.id();
-            let url = format!("http://127.0.0.1:{}{}", health_port, entry.health_path);
+            let url = format!("http://127.0.0.1:{}{}", health_port, check_path);
 
-            // Step 4: Poll health — failing fast if the process dies first.
+            // Step 4: Poll readiness (ready_path, else health_path) — failing fast if the process dies first.
             poll_health_or_exit(&mut child, &entry.name, &url, Duration::from_secs(30)).await?;
 
             Ok(pid)
@@ -114,7 +117,7 @@ async fn spawn_service_inner(entry: &ServiceEntry, deployment_mode: &str) -> Res
         ServiceRuntime::Docker { container_name, .. } => {
             spawn_docker_container(&container_name)?;
 
-            let url = format!("http://127.0.0.1:{}{}", health_port, entry.health_path);
+            let url = format!("http://127.0.0.1:{}{}", health_port, check_path);
             poll_health(&url, Duration::from_secs(60), Duration::from_millis(500)).await?;
 
             Ok(0)
@@ -135,7 +138,7 @@ pub async fn spawn_service_and_promote(
     deployment_mode: &str,
     registry: &Arc<ServiceRegistry>,
 ) -> Result<u32, SpawnError> {
-    // spawn_service_inner already polls health until 200 — no second poll needed.
+    // spawn_service_inner already polls ready_path (else health_path) until 200 — no second poll needed.
     let pid = spawn_service_inner(entry, deployment_mode).await?;
 
     registry.apply_event(&entry.name, TierEvent::SpawnSucceeded);
