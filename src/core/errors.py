@@ -26,17 +26,19 @@ def refusal_code(body: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-class BackendRefusalError(ToolError):
-    """A backend answered with a deliberate refusal (AC-ETDI-1.0.712): the MCP call fails (is_error) carrying the
-    refusal's code plus reason, while the REST tools route answers with the backend's own status plus body
-    (AC-ETDI-1.0.465). Never raised for a transport failure: that stays BackendUnavailableError."""
+class BackendErrorResult(ToolError):
+    """A backend answered an error status (AC-ETDI-1.0.712 refusals, AC-ETDI-1.0.714 every backend 4xx/5xx): the Admin
+    MCP call fails (is_error) with the backend's status plus body as its text, while the REST tools route answers the
+    backend's own status plus body (AC-ETDI-1.0.465). Never raised for a transport failure: that stays
+    BackendUnavailableError."""
 
-    def __init__(self, status_code: int, body: dict) -> None:
+    def __init__(self, status_code: int, body: object) -> None:
+        import json
+
         self.status_code = status_code
         self.body = body
-        self.code = refusal_code(body) or "error"
-        reason = body.get("error") if isinstance(body.get("error"), str) and body.get("error") != self.code else ""
-        super().__init__(f"{self.code}: {reason}" if reason else self.code)
+        self.code = refusal_code(body)
+        super().__init__(json.dumps({"status_code": status_code, "body": body}, ensure_ascii=False, default=str))
 
 
 class BackendUnavailableError(MCPGatewayError):

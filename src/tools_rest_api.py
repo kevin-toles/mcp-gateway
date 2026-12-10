@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from src.core.errors import BackendRefusalError
+from src.core.errors import BackendErrorResult
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import _INPUT_MODELS
 from src.tools import (
@@ -360,7 +360,7 @@ def create_tools_router(dispatcher: ToolDispatcher) -> APIRouter:
             body = await handler(**payload)
         except (ValidationError, TypeError) as exc:
             return _refuse_rest_argument(tool_name, payload, exc, request)
-        except BackendRefusalError as exc:   # AC-ETDI-1.0.712: the backend's refusal answers with its own status plus body
+        except BackendErrorResult as exc:   # AC-.712/.714: a backend error answers with its own status plus body
             body = exc.body
         except ToolError as exc:
             coarse = str(exc)

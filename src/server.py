@@ -15,6 +15,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from src.security.output_sanitizer import OutputSanitizer
+from src.security.tool_errors import HANDLER_TOOLS
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import ToolRegistry
 from src.tools import (
@@ -184,6 +185,29 @@ _HANDLER_FACTORIES: dict[str, Callable[..., Any]] = {
 # ── Server factory ─────────────────────────────────────────────────────
 
 
+class _ErrorStatusDispatcher:
+    """The real dispatcher for the Admin MCP server's non-handler tools (AC-ETDI-1.0.714, BEH-11.11 step 8 "a correct
+    is_error"): a backend answer with an error status raises BackendErrorResult carrying the status plus the sanitized
+    body, so the call fails instead of returning the error as a normal result. Everything else passes through. The
+    REST tools route does not use it: it answers the backend's own status (AC-ETDI-1.0.465)."""
+
+    def __init__(self, dispatcher: Any, sanitizer: OutputSanitizer) -> None:
+        self._dispatcher = dispatcher
+        self._sanitizer = sanitizer
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._dispatcher, name)
+
+    async def dispatch(self, *args: Any, **kwargs: Any) -> Any:
+        from src.core.errors import BackendErrorResult
+
+        result = await self._dispatcher.dispatch(*args, **kwargs)
+        status = getattr(result, "status_code", 200)
+        if isinstance(status, int) and status >= 400:
+            raise BackendErrorResult(status, self._sanitizer.sanitize(result.body))
+        return result
+
+
 def create_mcp_server(
     registry: ToolRegistry,
     dispatcher: ToolDispatcher,
@@ -215,7 +239,10 @@ def create_mcp_server(
             raise ValueError(
                 f"No handler factory for tool '{tool_def.name}'. Available: {sorted(_HANDLER_FACTORIES.keys())}"
             )
-        handler = factory(dispatcher, sanitizer)
+        # AC-ETDI-1.0.714: a non-handler tool's backend error fails the MCP call (is_error) with the body kept. The 13
+        # handler tools judge their own USS-RS results (tool_errors.checked).
+        tool_dispatcher = dispatcher if tool_def.name in HANDLER_TOOLS else _ErrorStatusDispatcher(dispatcher, sanitizer)
+        handler = factory(tool_dispatcher, sanitizer)
         mcp.tool(
             name=tool_def.name,
             description=tool_def.description,
