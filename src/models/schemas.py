@@ -1344,29 +1344,30 @@ class FoundationSearchInput(BaseModel):
 
 # ── Struct-Analyzer Input Models (Go :8088) ────────────────────────────
 
-# Hosted-intake snapshot (design §5.2.3a, §9 OQ#115 (c), AC-ETDI-1.0.703):
+# Hosted-intake source snapshot, field source_snapshot (design §5.2.3a, §9 OQ#115 (c), AC-ETDI-1.0.703;
+# not snapshot, which sa_evaluate_fitness plus sa_detect_drift use for an architecture snapshot):
 # url + commit [+ base_tree + overlay], or fingerprint. Struct-analyzer checks
 # its shape; the Admin door passes it through unchanged. Two-door rule: the
 # Admin door keeps its path arguments, a snapshot plus a path is refused.
-SNAPSHOT_WITH_PATH_ERROR = "send either a snapshot or a path, not both (design §5.2.3a)"
+SNAPSHOT_WITH_PATH_ERROR = "send either a source_snapshot or a path, not both (design §5.2.3a)"
 
 
-def _refuse_snapshot_with_path(snapshot: dict | None, *paths: object) -> None:
-    """Exactly one source: a snapshot or a path (both or neither raises ValueError)."""
-    if snapshot and any(paths):
+def _refuse_snapshot_with_path(source_snapshot: dict | None, *paths: object) -> None:
+    """Exactly one source: a source_snapshot or a path (both or neither raises ValueError)."""
+    if source_snapshot and any(paths):
         raise ValueError(SNAPSHOT_WITH_PATH_ERROR)
-    if not snapshot and not any(paths):
-        raise ValueError("one of snapshot or a path is required (design §5.2.3a)")
+    if not source_snapshot and not any(paths):
+        raise ValueError("one of source_snapshot or a path is required (design §5.2.3a)")
 
 
 class _SnapshotOrPath(BaseModel):
-    snapshot: dict | None = Field(default=None, description="Hosted-intake snapshot (design §5.2.3a).")
+    source_snapshot: dict | None = Field(default=None, description="Hosted-intake source snapshot (design §5.2.3a).")
 
     _path_fields: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _one_source(self):
-        _refuse_snapshot_with_path(self.snapshot, *(getattr(self, f) for f in self._path_fields))
+        _refuse_snapshot_with_path(self.source_snapshot, *(getattr(self, f) for f in self._path_fields))
         return self
 
 

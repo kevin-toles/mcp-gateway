@@ -22,10 +22,10 @@ def create_source_analysis_handler(
         source_path: str = "",
         language: str = "",
         exclude: list[str] | None = None,
-        snapshot: dict | None = None,
+        source_snapshot: dict | None = None,
     ) -> dict:
-        _refuse_snapshot_with_path(snapshot, source_path)
-        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
+        _refuse_snapshot_with_path(source_snapshot, source_path)
+        payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_path": source_path}
         if language:
             payload["language"] = language
         if exclude:
@@ -47,10 +47,10 @@ def create_dead_code_handler(
     async def handler(
         source_path: str = "",
         call_graph_paths: list[str] | None = None,
-        snapshot: dict | None = None,
+        source_snapshot: dict | None = None,
     ) -> dict:
-        _refuse_snapshot_with_path(snapshot, source_path)
-        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
+        _refuse_snapshot_with_path(source_snapshot, source_path)
+        payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_path": source_path}
         if call_graph_paths:
             payload["call_graph_paths"] = call_graph_paths
         result = await dispatcher.dispatch(tool_name, payload)
@@ -73,10 +73,10 @@ def create_call_graph_handler(
         min_confidence: str = "",
         repo_id: str = "",
         reference_paths: list[str] | None = None,
-        snapshot: dict | None = None,
+        source_snapshot: dict | None = None,
     ) -> dict:
-        _refuse_snapshot_with_path(snapshot, source_paths)
-        payload: dict = {"snapshot": snapshot} if snapshot else {"source_paths": source_paths}
+        _refuse_snapshot_with_path(source_snapshot, source_paths)
+        payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_paths": source_paths}
         payload["include_external"] = include_external
         if min_confidence:
             payload["min_confidence"] = min_confidence
@@ -104,10 +104,10 @@ def create_extract_handler(
         workers: int = 0,
         snapshot_id: str = "",
         repo_id: str = "",
-        snapshot: dict | None = None,
+        source_snapshot: dict | None = None,
     ) -> dict:
-        _refuse_snapshot_with_path(snapshot, source_path)
-        payload: dict = {"snapshot": snapshot} if snapshot else {"source_path": source_path}
+        _refuse_snapshot_with_path(source_snapshot, source_path)
+        payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_path": source_path}
         if language:
             payload["language"] = language
         if workers:
@@ -161,12 +161,12 @@ def create_mapping_log_handler(
         source_path: str = "",
         source_paths: list[str] | None = None,
         language: str = "",
-        snapshot: dict | None = None,
+        source_snapshot: dict | None = None,
     ) -> dict:
-        _refuse_snapshot_with_path(snapshot, source_path, source_paths)
+        _refuse_snapshot_with_path(source_snapshot, source_path, source_paths)
         payload: dict = {}
-        if snapshot:
-            payload["snapshot"] = snapshot
+        if source_snapshot:
+            payload["source_snapshot"] = source_snapshot
         elif source_paths:
             payload["source_paths"] = source_paths
         elif source_path:
