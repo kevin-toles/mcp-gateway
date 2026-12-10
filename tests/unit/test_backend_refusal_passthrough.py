@@ -104,18 +104,25 @@ async def test_a_bare_503_is_still_backend_unavailable():
 
 @pytest.mark.asyncio
 async def test_the_mcp_call_fails_with_the_code_plus_reason():
-    from fastmcp.exceptions import ToolError
+    """Through the Admin MCP server itself (the surface an agent calls), not the bare handler."""
+    from pathlib import Path
+
+    from fastmcp import Client
+
+    from src.server import create_mcp_server
+    from src.tool_registry import ToolRegistry
 
     calls: list = []
     dispatcher = _dispatcher(_refusal, calls)
-    module = __import__("src.tools.sa_detect_patterns", fromlist=["create_handler"])
-    handler = module.create_handler(dispatcher, OutputSanitizer())
+    root = Path(__file__).resolve().parents[2]
+    server = create_mcp_server(ToolRegistry(root / "config" / "tools.yaml"), dispatcher, OutputSanitizer())
+    async with Client(server) as client:
+        result = await client.call_tool("sa_detect_patterns", {"source_snapshot": SNAPSHOT}, raise_on_error=False)
+    text = " ".join(getattr(c, "text", "") or "" for c in result.content)
 
-    with pytest.raises(ToolError) as exc_info:
-        await handler(source_snapshot=SNAPSHOT)
-
-    assert "intake_disabled" in str(exc_info.value)
-    assert "no intake root" in str(exc_info.value)
+    assert result.is_error, text
+    assert "intake_disabled" in text
+    assert "no intake root" in text
 
 
 def test_the_rest_route_answers_with_the_backend_status_plus_the_refusal():
