@@ -22,7 +22,7 @@ EXPECTED_ROUTES = {
     "hybrid_search": {"base_url": "http://localhost:8081", "path": "/v1/search/hybrid"},
     "code_analyze": {"base_url": "http://localhost:8084", "path": "/v1/patterns/detect"},
     "code_pattern_audit": {"base_url": "http://localhost:8084", "path": "/v1/patterns/detect"},
-    "graph_query": {"base_url": "http://localhost:8081", "path": "/v1/graph/query"},
+    "graph_operation": {"base_url": "http://localhost:8081", "path": "/v1/graph/operations"},
     "llm_complete": {"base_url": "http://localhost:8080", "path": "/v1/chat/completions"},
     "a2a_send_message": {"base_url": "http://localhost:8082", "path": "/a2a/v1/message:send"},
     "a2a_get_task": {"base_url": "http://localhost:8082", "path": "/a2a/v1/tasks"},
@@ -69,7 +69,7 @@ class TestRouteTable:
         assert route.path == expected["path"], f"{tool_name}: expected path={expected['path']}, got {route.path}"
 
     def test_total_route_count_is_25(self, dispatcher):
-        assert len(dispatcher.routes) == 64  # 64: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search
+        assert len(dispatcher.routes) == 63  # 63: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search; .2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added
 
 
 class TestDispatchRouting:
@@ -224,7 +224,7 @@ class TestConnectionErrors:
         dispatcher._client = httpx.AsyncClient(transport=transport)
 
         with pytest.raises(BackendUnavailableError) as exc_info:
-            await dispatcher.dispatch("graph_query", {"cypher": "MATCH (n) RETURN n"})
+            await dispatcher.dispatch("graph_operation", {"operation": "schema_summary", "params": {}})
 
         assert exc_info.value.service_name != ""
 

@@ -17,7 +17,7 @@ EXPECTED_TOOL_NAMES = {
     "hybrid_search",
     "code_analyze",
     "code_pattern_audit",
-    "graph_query",
+    "graph_operation",
     "llm_complete",
     "a2a_send_message",
     "a2a_get_task",
@@ -72,8 +72,8 @@ tools:
     description: "Audit code anti-patterns"
     tier: silver
     tags: [code, audit]
-  - name: graph_query
-    description: "Query Neo4j knowledge graph"
+  - name: graph_operation
+    description: "Run one named query on the knowledge graph"
     tier: gold
     tags: [graph, query]
   - name: llm_complete
@@ -361,7 +361,7 @@ class TestToolRegistryInputModels:
             ("hybrid_search", "HybridSearchInput"),
             ("code_analyze", "CodeAnalyzeInput"),
             ("code_pattern_audit", "CodePatternAuditInput"),
-            ("graph_query", "GraphQueryInput"),
+            ("graph_operation", "GraphOperationInput"),
             ("llm_complete", "LLMCompleteInput"),
             ("a2a_send_message", "A2ASendMessageInput"),
             ("a2a_get_task", "A2AGetTaskInput"),
@@ -384,5 +384,5 @@ class TestToolRegistryRealConfig:
         if not config_path.exists():
             pytest.skip("config/tools.yaml not yet created")
         registry = ToolRegistry(config_path)
-        assert registry.tool_count == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
+        assert registry.tool_count == 67  # 67 (.2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added); was 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
         assert {"ask", "search_in", "find_code_pattern"}.issubset(registry.tool_names())

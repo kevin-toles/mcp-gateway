@@ -31,8 +31,7 @@ OVERRIDES = {
     "audit_search_cves": {"cwe_id": "CWE-79"},
     "generate_taxonomy": {"tier_books": {"1": ["designing-data-intensive-applications"]}},
     "uss_fitness_batch": {"requests": [{"function_id": "fn-1"}]},
-    "graph_query": {"cypher": "MATCH (n:Concept) RETURN n.name LIMIT 5"},
-    "uss_graph_query": {"cypher": "MATCH (n:Concept) RETURN n.name LIMIT 5"},
+    "graph_operation": {"operation": "find_by_text", "params": {"target": "concept_name", "text": "repository pattern"}},
     # ETDI-1.0.2908/.2909 (AC-.703): the repo-level sa_* tools take a path or a snapshot, so no argument is
     # required by signature any more; the path form keeps this parity check on what it checked before.
     **{t: {"source_path": "/tmp/repo"} for t in ("sa_detect_patterns", "sa_detect_boundaries", "sa_detect_events",
@@ -138,10 +137,10 @@ async def _mcp_calls(tool: str, args: dict) -> list[tuple]:
     return recorder.calls
 
 
-def test_the_raw_tools_are_the_fifty_each_with_its_own_mcp_handler():
+def test_the_raw_tools_are_the_forty_nine_each_with_its_own_mcp_handler():
     from src import server
 
-    assert len(RAW_TOOLS) == 50, RAW_TOOLS
+    assert len(RAW_TOOLS) == 49, RAW_TOOLS  # 50 at 5809a09; .2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added
     assert not [t for t in RAW_TOOLS if t not in server._HANDLER_FACTORIES]
 
 

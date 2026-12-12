@@ -130,18 +130,13 @@ class TestCodePatternAuditE2E:
         assert result.elapsed_ms > 0
 
 
-class TestGraphQueryE2E:
-    """Tool: graph_query → ai-agents :8082."""
+class TestGraphOperationE2E:
+    """Tool: graph_operation → unified-search-rs :8081 /v1/graph/operations (ETDI-1.0.2988; graph_query is retired)."""
 
     async def test_dispatch_returns_result(self, dispatcher):
-        if not await _check_backend("http://localhost:8082/health"):
-            pytest.skip("ai-agents not running on :8082")
-        result = await dispatcher.dispatch(
-            "graph_query",
-            {
-                "cypher": "MATCH (n) RETURN count(n) AS total LIMIT 1",
-            },
-        )
+        if not await _check_backend("http://localhost:8081/health"):
+            pytest.skip("unified-search-rs not running on :8081")
+        result = await dispatcher.dispatch("graph_operation", {"operation": "graph_counts", "params": {}})
         assert 100 <= result.status_code < 600, f"Invalid HTTP status: {result.status_code}"
         assert isinstance(result.body, dict)
         assert result.elapsed_ms > 0
@@ -326,7 +321,7 @@ class TestAllToolsCovered:
             "code_analyze",
             "code_pattern_audit",
             # Graph / LLM
-            "graph_query",
+            "graph_operation",
             "llm_complete",
             # A2A agent tools
             "a2a_send_message",

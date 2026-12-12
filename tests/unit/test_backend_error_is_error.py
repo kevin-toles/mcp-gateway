@@ -34,6 +34,7 @@ OVERRIDES: dict[str, dict] = {
     "audit_search_cves": {"cwe_id": "CWE-89"},
     "generate_taxonomy": {"tier_books": {"architecture": ["book.json"]}},
     "uss_fitness_batch": {"requests": [{}]},
+    "graph_operation": {"operation": "schema_summary"},
     "sa_build_call_graph": {"source_paths": ["src"]},
     **{t: {"source_path": "src"} for t in (
         "sa_architecture_mapping_log", "sa_detect_boundaries", "sa_detect_dead_code",

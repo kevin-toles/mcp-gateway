@@ -54,7 +54,7 @@ GATEWAY_TOOLS = {
     "hybrid_search",
     "code_analyze",
     "code_pattern_audit",
-    "graph_query",
+    "graph_operation",
     "llm_complete",
     "a2a_send_message",
     "a2a_get_task",
@@ -71,10 +71,10 @@ GATEWAY_TOOLS = {
 }
 
 # The registered set today (ETDI-1.0.2917, AC-ETDI-1.0.501): the gateway has grown past the 16
-# legacy-parity tools above; the canonical registered set (68 tools after §9 OQ#124 retired
+# legacy-parity tools above; the canonical registered set (67 tools after §9 OQ#124 retired
 # foundation_search plus uss_scientific_search, ETDI-1.0.2419) — the same count
 # tests/unit/test_tool_registry.py asserts on the real config.
-REGISTERED_TOOL_COUNT = 68
+REGISTERED_TOOL_COUNT = 67  # .2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added
 
 # Mapping: legacy tool → gateway tool that supersedes it
 LEGACY_TO_GATEWAY_MAP = {

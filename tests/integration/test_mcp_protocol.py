@@ -56,7 +56,7 @@ class TestMCPToolsList:
                 "code_analyze",
                 "code_pattern_audit",
                 # Graph / LLM
-                "graph_query",
+                "graph_operation",
                 "llm_complete",
                 # A2A agent tools
                 "a2a_send_message",
@@ -120,14 +120,12 @@ class TestMCPToolsCall:
             # Both are valid MCP responses — we just verify protocol integrity
             assert result is not None
 
-    async def test_call_graph_query_with_valid_cypher(self, mcp_server):
-        """graph_query tool processes valid Cypher."""
+    async def test_call_graph_operation(self, mcp_server):
+        """graph_operation runs a named operation (ETDI-1.0.2988; graph_query is retired)."""
         async with Client(mcp_server) as client:
             result = await client.call_tool(
-                "graph_query",
-                {
-                    "cypher": "MATCH (n) RETURN count(n) AS total LIMIT 1",
-                },
+                "graph_operation",
+                {"operation": "graph_counts"},
             )
             assert result is not None
 

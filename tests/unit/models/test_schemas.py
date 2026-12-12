@@ -52,7 +52,8 @@ class TestAllSchemasExist:
         assert hasattr(schemas, name), f"{name} not found in schemas module"
 
     def test_exactly_23_tool_schemas(self):
-        """70 public *Input names: 69 model classes + the ConvertPDFToJsonInput alias (3863358).
+        """71 public *Input names: 70 model classes + the ConvertPDFToJsonInput alias (3863358); .2988 added
+        GraphOperationInput (GraphQueryInput and USSGraphQueryInput stay defined, unregistered).
 
         Was 75; ConvertYouTubeInput (a6e39d3) added one class and f10cd48 (AMVE retired,
         replaced by struct-analyzer) removed the seven AMVE*Input models.
@@ -60,7 +61,7 @@ class TestAllSchemasExist:
         from src.models import schemas
 
         tool_models = [n for n in dir(schemas) if n.endswith("Input") and not n.startswith("_")]
-        assert len(tool_models) == 70
+        assert len(tool_models) == 71
 
 
 # ═══════════════════════════════════════════════════════════════════════

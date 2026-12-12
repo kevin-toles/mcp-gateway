@@ -63,7 +63,7 @@ def test_the_cases_are_raw_dispatched_tools():
     from src.security.tool_errors import HANDLER_TOOLS
     from src.tool_registry import _INPUT_MODELS
 
-    for tool in ("graph_query", "a2a_cancel_task", "llm_complete", "audit_corpus_search"):
+    for tool in ("graph_operation", "a2a_cancel_task", "llm_complete", "audit_corpus_search"):
         assert tool not in HANDLER_TOOLS and tool in _INPUT_MODELS
 
 
@@ -72,9 +72,10 @@ def test_the_cases_are_raw_dispatched_tools():
 
 @pytest.mark.parametrize("admin", [False, True], ids=["non-admin", "admin"])
 @pytest.mark.parametrize(("tool", "body", "audited"), [
-    ("graph_query", {"cypher": "MATCH (n:Concept) DETACH DELETE n"}, "DELETE"),
+    # ETDI-1.0.2988 (OQ#125 option 4): graph_query is retired; Cypher sent as an operation fails graph_operation's model
+    ("graph_operation", {"operation": "MATCH (n:Concept) DETACH DELETE n"}, "operation must be one of"),
     ("a2a_cancel_task", {}, "task_id"),
-], ids=["cypher-write", "missing-required"])
+], ids=["cypher-as-operation", "missing-required"])
 def test_a_body_failing_its_model_is_a_coarse_400_audited_and_not_dispatched(tool, body, audited, admin, audit_path):
     client, dispatcher = _rest(admin)
     resp = client.post(f"/api/v1/tools/{tool}", json=body)
@@ -108,12 +109,12 @@ def test_a_valid_body_dispatches_the_model_normalised_payload():
     assert payload["top_k"] == 5, "the model's limit -> top_k normalisation is what is sent"
 
 
-def test_a_valid_read_only_cypher_dispatches_as_before():
+def test_a_valid_operation_dispatches_as_sent():
     client, dispatcher = _rest()
-    resp = client.post("/api/v1/tools/graph_query", json={"cypher": "MATCH (n:Concept) RETURN n.name LIMIT 5"})
+    resp = client.post("/api/v1/tools/graph_operation", json={"operation": "chapter_lookup", "params": {"chapter_id": "c1"}})
 
     assert resp.status_code == 200, resp.text
-    assert _sent(dispatcher)["cypher"] == "MATCH (n:Concept) RETURN n.name LIMIT 5"
+    assert _sent(dispatcher) == {"operation": "chapter_lookup", "params": {"chapter_id": "c1"}}
 
 
 def test_a_key_the_tool_does_not_declare_is_refused_never_dispatched(audit_path):
@@ -133,8 +134,8 @@ def test_a_key_the_tool_does_not_declare_is_refused_never_dispatched(audit_path)
 
 @pytest.mark.asyncio
 async def test_rest_and_mcp_send_the_same_payload_for_a_raw_tool():
-    """graph_query's MCP handler dispatches GraphQueryInput(...).model_dump(); the REST raw path sends the same dict,
-    defaults included (parameters: {})."""
+    """graph_operation's MCP handler dispatches {operation, params}; the REST raw path sends the same dict, defaults
+    included (params: {})."""
     from pathlib import Path
 
     from fastmcp import Client
@@ -143,13 +144,12 @@ async def test_rest_and_mcp_send_the_same_payload_for_a_raw_tool():
     from src.server import create_mcp_server
     from src.tool_registry import ToolRegistry
 
-    cypher = "MATCH (n:Concept) RETURN n.name LIMIT 5"
     client, rest_dispatcher = _rest()
-    assert client.post("/api/v1/tools/graph_query", json={"cypher": cypher}).status_code == 200
+    assert client.post("/api/v1/tools/graph_operation", json={"operation": "schema_summary"}).status_code == 200
 
     _, mcp_dispatcher = _rest()
     registry = ToolRegistry(Path(__file__).resolve().parents[2] / "config" / "tools.yaml")
     async with Client(create_mcp_server(registry, mcp_dispatcher, OutputSanitizer())) as mcp:
-        await mcp.call_tool("graph_query", {"cypher": cypher})
+        await mcp.call_tool("graph_operation", {"operation": "schema_summary"})
 
-    assert _sent(rest_dispatcher) == _sent(mcp_dispatcher) == {"cypher": cypher, "parameters": {}}
+    assert _sent(rest_dispatcher) == _sent(mcp_dispatcher) == {"operation": "schema_summary", "params": {}}

@@ -119,7 +119,7 @@ class TestToolRegistryWorkflow:
 
         config_path = Path(__file__).resolve().parents[2] / "config" / "tools.yaml"
         registry = ToolRegistry(config_path)
-        assert len(registry.list_all()) == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
+        assert len(registry.list_all()) == 67  # 67 (.2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added); was 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68
 
 
 EXPECTED_WORKFLOW_ROUTES = {
@@ -189,7 +189,7 @@ class TestWorkflowRouteTable:
         )
 
     def test_total_route_count_is_25(self, dispatcher):
-        assert len(dispatcher.routes) == 64  # 64: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search
+        assert len(dispatcher.routes) == 63  # 63: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search; .2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added
 
     @pytest.mark.parametrize("tool_name,expected", list(EXPECTED_WORKFLOW_ROUTES.items()))
     @pytest.mark.asyncio
@@ -1421,7 +1421,7 @@ EXPECTED_ALL_TOOL_NAMES = {
     "hybrid_search",
     "code_analyze",
     "code_pattern_audit",
-    "graph_query",
+    "graph_operation",
     "llm_complete",
     "a2a_send_message",
     "a2a_get_task",
@@ -1488,7 +1488,6 @@ EXPECTED_ALL_TOOL_NAMES = {
     "uss_embed",
     "uss_fitness_batch",
     "uss_fitness_evaluate",
-    "uss_graph_query",
     "uss_graph_traverse",
     "uss_hydrate",
     "uss_ring_search",
@@ -1525,7 +1524,7 @@ class TestToolsListWorkflow:
 
         async with Client(mcp_server) as client:
             tools = await client.list_tools()
-        assert len(tools) == 68  # 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68; matches EXPECTED_ALL_TOOL_NAMES
+        assert len(tools) == 67  # 67 (.2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added); was 68: config held 78 at 074c231; +convert_youtube (8b3de83), -9 amve_* (f10cd48); .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search -> 68; matches EXPECTED_ALL_TOOL_NAMES
 
     async def test_all_tool_names_present(self, mcp_server):
         from fastmcp import Client

@@ -23,7 +23,7 @@ EXPECTED_TOOL_NAMES = {
     "hybrid_search",
     "code_analyze",
     "code_pattern_audit",
-    "graph_query",
+    "graph_operation",
     "llm_complete",
     "a2a_send_message",
     "a2a_get_task",
@@ -60,8 +60,8 @@ tools:
     description: "Audit code anti-patterns"
     tier: silver
     tags: [code, audit]
-  - name: graph_query
-    description: "Query Neo4j knowledge graph"
+  - name: graph_operation
+    description: "Run one named query on the knowledge graph"
     tier: gold
     tags: [graph, query]
   - name: llm_complete
@@ -211,13 +211,13 @@ class TestToolsList:
         assert "semantic_weight" in props
         assert "keyword_weight" in props
 
-    async def test_graph_query_schema_fields(self, mcp_server):
+    async def test_graph_operation_schema_fields(self, mcp_server):
         async with Client(mcp_server) as client:
             tools = await client.list_tools()
-        gq = next(t for t in tools if t.name == "graph_query")
-        props = gq.inputSchema["properties"]
-        assert "cypher" in props
-        assert "parameters" in props
+        go = next(t for t in tools if t.name == "graph_operation")
+        props = go.inputSchema["properties"]
+        assert "operation" in props
+        assert "params" in props
 
     async def test_llm_complete_schema_fields(self, mcp_server):
         async with Client(mcp_server) as client:
@@ -289,11 +289,11 @@ class TestToolsCallValid:
             result = await client.call_tool("code_pattern_audit", {"code": "x = 1"})
         assert not result.is_error
 
-    async def test_graph_query(self, mcp_server, mock_dispatcher):
+    async def test_graph_operation(self, mcp_server, mock_dispatcher):
         async with Client(mcp_server) as client:
             result = await client.call_tool(
-                "graph_query",
-                {"cypher": "MATCH (n) RETURN n LIMIT 5"},
+                "graph_operation",
+                {"operation": "schema_summary"},
             )
         assert not result.is_error
 
@@ -394,12 +394,12 @@ class TestToolsCallErrors:
             )
         assert result.is_error
 
-    async def test_cypher_injection_blocked(self, mcp_server):
-        """Cypher write operations rejected by input validation."""
+    async def test_raw_cypher_is_not_an_operation(self, mcp_server):
+        """No tool takes Cypher (ETDI-1.0.2988, OQ#125 option 4): an operation outside the named ten is refused."""
         async with Client(mcp_server) as client:
             result = await client.call_tool(
-                "graph_query",
-                {"cypher": "CREATE (n:Test)"},
+                "graph_operation",
+                {"operation": "CREATE (n:Test)"},
                 raise_on_error=False,
             )
         assert result.is_error

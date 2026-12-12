@@ -356,7 +356,7 @@ class TestMCPA2ATemporalChain:
         Breakdown: AEI-18 dependency + AEI-20 resolve + AEI-23 VRE
         + Phase 7 quality + MCP-F facade + WBS-F7 foundation.
         """
-        assert len(dispatcher.routes) == 64  # 64: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search
+        assert len(dispatcher.routes) == 63  # 63: 66 after f10cd48; .2175 (b43e10b, OQ#124, AC-.501) unregistered foundation_search and uss_scientific_search; .2988 (OQ#125, AC-.730): graph_query plus uss_graph_query retired, graph_operation added
 
     def test_a2a_tools_registered_in_yaml(self):
         """All 3 A2A tools are in the tool registry YAML."""

@@ -224,7 +224,7 @@ def _fake_lifecycle(backend_port: int, wakes: bool):
 
 
 @pytest.mark.parametrize(("tool", "args"), [("semantic_search", {"query": "fencing tokens"}),
-                                            ("graph_query", {"cypher": "MATCH (n) RETURN n LIMIT 1"})],
+                                            ("graph_operation", {"operation": "schema_summary", "params": {}})],
                          ids=["external", "routed"])
 def test_a_diagnostics_call_wakes_a_cold_backend_then_serves(tool, args, monkeypatch):
     import src.tool_dispatcher

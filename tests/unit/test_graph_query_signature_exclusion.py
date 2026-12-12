@@ -22,7 +22,7 @@ import pytest
 from src.security.output_sanitizer import OutputSanitizer
 from src.security import signature_filter
 from src.tool_dispatcher import DispatchResult
-from src.tools import graph_query, uss_graph_query
+from src.tools import graph_operation
 
 FIVE = {"content_sha256", "minhash_doc", "minhash_params", "minhash", "words"}
 BOOK = {"book_id": "ddia", "title": "DDIA", "content_sha256": "ab12", "minhash_doc": [3, 1, 4],
@@ -49,10 +49,11 @@ def test_the_default_denylist_is_the_five_signature_properties() -> None:
     assert signature_filter.SIGNATURE_PROPERTIES == FIVE
 
 
+# ETDI-1.0.2988 (AC-ETDI-1.0.730, OQ#125 option 4): graph_query and uss_graph_query are retired; their replacement,
+# graph_operation, is held to the same rule.
 @pytest.mark.parametrize("module,call", [
-    (graph_query, lambda h: h(cypher="MATCH (b:Book)-[:HAS_CHAPTER]->(c) RETURN b, c")),
-    (uss_graph_query, lambda h: h(cypher="MATCH (b:Book)-[:HAS_CHAPTER]->(c) RETURN b, c")),
-], ids=["graph_query", "uss_graph_query"])
+    (graph_operation, lambda h: h(operation="chapter_lookup", params={"chapter_id": "ddia:ch1"})),
+], ids=["graph_operation"])
 async def test_a_result_from_a_backend_holding_signatures_reaches_the_client_without_them(module, call) -> None:
     import copy
     dispatcher = _FakeDispatcher(copy.deepcopy(UPSTREAM))
@@ -64,6 +65,6 @@ async def test_a_result_from_a_backend_holding_signatures_reaches_the_client_wit
 async def test_a_column_the_caller_named_stays() -> None:
     """The denylist reaches into a column's node or map, never the row's own column names."""
     dispatcher = _FakeDispatcher({"records": [{"words": 812, "m": {"minhash_count": 1}}], "count": 1})
-    handler = graph_query.create_handler(dispatcher, OutputSanitizer())
-    assert await handler(cypher="MATCH (c:Chapter) RETURN c.words AS words") == {
+    handler = graph_operation.create_handler(dispatcher, OutputSanitizer())
+    assert await handler(operation="chapter_lookup", params={"chapter_id": "ddia:ch1"}) == {
         "records": [{"words": 812, "m": {"minhash_count": 1}}], "count": 1}

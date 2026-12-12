@@ -119,7 +119,7 @@ async def test_admin_dispatch_to_other_backends_sends_nothing_extra(tool):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ["uss_ring_search", "hybrid_search", "graph_query"])
+@pytest.mark.parametrize("tool", ["uss_ring_search", "hybrid_search", "graph_operation"])
 async def test_a_non_admin_dispatcher_never_asks_for_the_internal_view(tool):
     """The Phase 2 Client-side seed: built without admin=True, nothing asks for internal fields, and a caller's own
     include_internal is dropped from the query and the body."""
