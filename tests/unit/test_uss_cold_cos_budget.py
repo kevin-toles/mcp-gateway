@@ -14,6 +14,7 @@ import pytest
 from fastmcp import Client
 
 import src.tool_dispatcher as td
+import src.core.config as cfg
 from src.core.config import (USS_COS_CONNECT_TIMEOUT_MS, USS_COS_FIRST_EMBED_TIMEOUT_MS, USS_COS_WAKE_WAIT_SECS,
                              Settings)
 from src.security.output_sanitizer import OutputSanitizer
@@ -28,9 +29,15 @@ COS_EMBEDDING_TOOLS = ["semantic_search", "hybrid_search", "knowledge_search", "
                        "pattern_search", "diagram_search", "uss_ring_search", "uss_embed"]
 
 
-def test_the_default_is_uss_cold_path_sum():
-    expected = (USS_COS_CONNECT_TIMEOUT_MS + USS_COS_WAKE_WAIT_SECS * 1000 + USS_COS_FIRST_EMBED_TIMEOUT_MS) / 1000
-    assert Settings().USS_COLD_PATH_TIMEOUT_SECONDS == expected
+def test_the_default_is_uss_cold_path_sum_with_its_wake_request_slack():
+    """f-5 v0.896: the margin is derived and stated — USS caps its HWC wake request at COS_WAKE_WAIT_SECS + 5 s
+    (profile_encoder.rs `.timeout(Duration::from_secs(COS_WAKE_WAIT_SECS + 5))`), so USS's own worst case is
+    1 + 125 + 15 = 141 s."""
+    slack = getattr(cfg, "USS_COS_WAKE_REQUEST_SLACK_SECS", 0)
+    assert slack == 5
+    expected = (USS_COS_CONNECT_TIMEOUT_MS + (USS_COS_WAKE_WAIT_SECS + slack) * 1000
+                + USS_COS_FIRST_EMBED_TIMEOUT_MS) / 1000
+    assert Settings().USS_COLD_PATH_TIMEOUT_SECONDS == expected == 141.0
 
 
 @pytest.mark.parametrize("tool", COS_EMBEDDING_TOOLS)
@@ -44,13 +51,15 @@ def test_other_uss_routes_keep_the_default_budget():
     assert routes["graph_operation"].timeout == td.SLA_TIMEOUT
 
 
-async def test_semantic_search_waits_out_a_cold_wake_on_its_first_attempt(monkeypatch):
+def _server(monkeypatch, answers_after_s: float):
+    """The real MCP server + dispatcher over a backend that answers ``answers_after_s`` after each request (time faked:
+    a read budget below it is an immediate httpx.ReadTimeout). Returns (server, dispatcher, read budgets seen)."""
     attempts: list[float] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
         read_budget = request.extensions["timeout"]["read"]
         attempts.append(read_budget)
-        if read_budget is not None and read_budget < BACKEND_ANSWERS_AFTER_S:
+        if read_budget is not None and read_budget < answers_after_s:
             raise httpx.ReadTimeout("backend still waking COS", request=request)
         return httpx.Response(200, json={"results": [], "total": 0})
 
@@ -64,9 +73,36 @@ async def test_semantic_search_waits_out_a_cold_wake_on_its_first_attempt(monkey
         return False
     dispatcher._try_auto_start = no_auto_start
     dispatcher._retry_base_delay = 0.0
-    server = create_mcp_server(ToolRegistry(CONFIG), dispatcher, OutputSanitizer())
+    return create_mcp_server(ToolRegistry(CONFIG), dispatcher, OutputSanitizer()), dispatcher, attempts
+
+
+async def _call(client):
+    return await client.call_tool("semantic_search", {"query": "cold cos", "source": "all", "top_k": 3},
+                                  raise_on_error=False)
+
+
+async def test_semantic_search_waits_out_a_cold_wake_on_its_first_attempt(monkeypatch):
+    server, dispatcher, attempts = _server(monkeypatch, BACKEND_ANSWERS_AFTER_S)
     async with Client(server) as client:
-        result = await client.call_tool("semantic_search", {"query": "cold cos", "source": "all", "top_k": 3},
-                                        raise_on_error=False)
+        result = await _call(client)
+    breaker = dispatcher._cb_registry.get(str(td._TOOL_SERVICE_NAMES["semantic_search"]))
+    assert (result.is_error, len(attempts), breaker.failure_count) == (False, 1, 0), (result, attempts)
+
+
+async def test_five_concurrent_callers_during_a_30s_wake_all_succeed_first_time(monkeypatch):
+    """The measured failure: 5 callers during a 30 s spawn + 8.8 s first embed all got "Circuit open" at 30.6 s."""
+    import asyncio
+    server, dispatcher, attempts = _server(monkeypatch, 30.0 + 8.8)
+    async with Client(server) as client:
+        results = await asyncio.gather(*(_call(client) for _ in range(5)))
+    breaker = dispatcher._cb_registry.get(str(td._TOOL_SERVICE_NAMES["semantic_search"]))
+    assert ([r.is_error for r in results], len(attempts), breaker.failure_count, breaker.state.name) == \
+        ([False] * 5, 5, 0, "CLOSED"), (results, attempts)
+
+
+async def test_one_caller_during_a_60s_wake_succeeds_first_time(monkeypatch):
+    server, dispatcher, attempts = _server(monkeypatch, 60.0 + 8.8)
+    async with Client(server) as client:
+        result = await _call(client)
     breaker = dispatcher._cb_registry.get(str(td._TOOL_SERVICE_NAMES["semantic_search"]))
     assert (result.is_error, len(attempts), breaker.failure_count) == (False, 1, 0), (result, attempts)
