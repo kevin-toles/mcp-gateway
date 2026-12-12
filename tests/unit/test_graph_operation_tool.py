@@ -92,14 +92,15 @@ async def test_an_mcp_call_sends_the_operation_and_its_params_and_filters_signat
     from fastmcp import Client
 
     dispatcher = _dispatcher({"operation": "chapter_lookup", "count": 1,
-                              "records": [{"chapter_id": "c1", "title": "Repository Pattern", "minhash": [1, 2]}]})
+                              "records": [{"chapter": {"chapter_id": "c1", "title": "Repository Pattern", "minhash": [1, 2]}}]})
     params = {"chapter_id": "c1"}
     async with Client(_mcp(dispatcher)) as client:
         result = await client.call_tool(NEW, {"operation": "chapter_lookup", "params": params})
 
     dispatcher.dispatch.assert_awaited_once_with(NEW, {"operation": "chapter_lookup", "params": params})
     body = result.data if result.data is not None else result.structured_content
-    assert body["records"] == [{"chapter_id": "c1", "title": "Repository Pattern"}], "signature properties dropped"
+    # without_signatures cleans column values at any depth and keeps the row's own column names (signature_filter.py)
+    assert body["records"] == [{"chapter": {"chapter_id": "c1", "title": "Repository Pattern"}}], "signature properties dropped"
 
 
 @pytest.mark.asyncio
