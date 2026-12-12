@@ -21,6 +21,12 @@ READY_ENDPOINT = "/ready"
 
 # ── SLA & Service Identity ─────────────────────────────────────────────
 SLA_TIMEOUT: float = 30.0
+
+# USS-RS's own cold-COS path, its §7 defaults (unified-search-rs uss-adapters/src/encoders/profile_encoder.rs at 0236cc7):
+# USS_COS_CONNECT_TIMEOUT_MS, the HWC wake wait COS_WAKE_WAIT_SECS, USS_COS_FIRST_EMBED_TIMEOUT_MS
+USS_COS_CONNECT_TIMEOUT_MS: int = 1_000
+USS_COS_WAKE_WAIT_SECS: int = 120
+USS_COS_FIRST_EMBED_TIMEOUT_MS: int = 15_000
 ServiceKey = NewType("ServiceKey", str)
 
 
@@ -114,6 +120,8 @@ class Settings(BaseSettings):
     # ETDI-1.0.3140 (AC-ETDI-1.0.762): the lifecycle daemon's activity endpoint — every successful dispatch reports
     # activity here and auto-start asks it to wake a service (?wait=true); the native default is the HWC shim
     LIFECYCLE_ACTIVITY_URL: str = "http://127.0.0.1:8079/activity/"
+    # ETDI-1.0.3129 RED stub (AC-ETDI-1.0.725): the budget of a USS-RS route that may wake a cold COS
+    USS_COLD_PATH_TIMEOUT_SECONDS: float = SLA_TIMEOUT
 
     # ── Audit ───────────────────────────────────────────────────────
     AUDIT_LOG_PATH: str = "logs/audit.jsonl"
