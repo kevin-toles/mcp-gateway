@@ -102,3 +102,27 @@ def test_hwc_hands_the_whole_cos_spawn_to_sh() -> None:
     with open(MANIFEST_PATH, "rb") as f:
         spawn = tomllib.load(f)["services"]["code-orchestrator"]["spawn"]
     assert _hwc_argv(spawn) == ["sh", "-c", spawn]
+
+
+# ---- OQ#59 switch (user decision 2026-12-12, "Switch to xfit (Recommended)"; ETDI v0.882 AC-.765 .3126) ----
+# Both modes name the retrained bundle; run 202's bundle stays on disk, untouched, for the revert.
+ANSWER_KEY_DIR = "/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key"
+XFIT_BUNDLE = f"{ANSWER_KEY_DIR}/bundle_oq59_xfit_2026-12-09"
+RUN202_BUNDLE = f"{ANSWER_KEY_DIR}/bundle_option6_s202_2026-11-19"
+
+
+def test_the_native_spawn_names_the_oq59_xfit_bundle() -> None:
+    assert _native_env().get("CODE_LINE_MODEL_DIR") == XFIT_BUNDLE, _native_env().get("CODE_LINE_MODEL_DIR")
+
+
+def test_the_docker_bind_names_the_oq59_xfit_bundle() -> None:
+    inside = _docker_env().get("CODE_LINE_MODEL_DIR")
+    binds = [v for v in _docker_service().get("volumes") or [] if isinstance(v, dict) and v.get("type") == "bind"]
+    src = [v["source"] for v in binds if PurePosixPath(v["target"]) == PurePosixPath(inside)]
+    assert src == [XFIT_BUNDLE], src
+
+
+def test_run202_bundle_is_kept_for_the_revert() -> None:
+    if not Path(ANSWER_KEY_DIR).is_dir():
+        pytest.skip("DB-Infra volume not mounted")
+    assert (Path(RUN202_BUNDLE) / "manifest.json").is_file(), RUN202_BUNDLE
