@@ -73,7 +73,7 @@ runtime = "native"
 hot_idle_secs = 600
 warm_idle_secs = 0
 ready_path = "/ready"
-spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CHAPTER_MAX_SHARE=0.60 CHAPTER_CHECK_MIN_PAGES=100 CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
+spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CHAPTER_MAX_SHARE=0.60 CHAPTER_CHECK_MIN_PAGES=100 CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_oq59_xfit_2026-12-09\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
 
 [services.audit-service]
 port = 8084
