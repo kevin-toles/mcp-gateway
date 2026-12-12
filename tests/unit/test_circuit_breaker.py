@@ -232,7 +232,9 @@ class TestDispatcherRetry:
         mock_client.post = mock_post
         dispatcher._client = mock_client
 
-        result = await dispatcher.dispatch("semantic_search", {"query": "test"})
+        # ETDI-1.0.3130: a COS-embedding tool's ReadTimeout is final (its one attempt covers USS's cold path); the
+        # generic retry is pinned on graph_traverse, a USS-RS route that never encodes through COS
+        result = await dispatcher.dispatch("graph_traverse", {"query": "test"})
         assert result.status_code == 200
         assert call_count == 2
 
