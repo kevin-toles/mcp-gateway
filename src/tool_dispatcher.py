@@ -995,10 +995,13 @@ class ToolDispatcher:
                 elapsed_ms=round(elapsed_ms, 2),
             )
 
-        except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout):
+        except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout) as err:
             await cb.on_failure()
             exc = ToolTimeoutError(tool_name, route.timeout or 0.0)
-            if attempt < attempts - 1:
+            # ETDI-1.0.3130 (f-5 v0.898): a COS-embedding route's one attempt already covers USS's whole cold path
+            # (USS_COLD_PATH_TIMEOUT_SECONDS), so its ReadTimeout is final — retrying would hold the caller ~3x as long
+            final = isinstance(err, httpx.ReadTimeout) and tool_name in COS_EMBEDDING_TOOLS
+            if attempt < attempts - 1 and not final:
                 await self._retry_delay(attempt, attempts, tool_name, "Timeout")
                 return None
             raise exc from None
