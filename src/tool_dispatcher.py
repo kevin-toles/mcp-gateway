@@ -18,7 +18,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import httpx
 
@@ -187,14 +187,22 @@ _TOOL_SERVICE_NAMES: dict[str, str] = {
 }
 
 
+# ETDI-1.0.3130 (AC-ETDI-1.0.725): tools whose USS-RS route encodes the query through COS (routes::query_vector,
+# routes/embed.rs) and so may wait on a cold-COS wake — their budget is Settings.USS_COLD_PATH_TIMEOUT_SECONDS
+COS_EMBEDDING_TOOLS: frozenset[str] = frozenset({
+    "semantic_search", "hybrid_search", "knowledge_search", "knowledge_refine", "find_code_pattern", "pattern_search",
+    "diagram_search", "uss_ring_search", "uss_embed",
+})
+
+
 def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
     """Build the full route table from Settings backend URLs.
 
-    Each entry uses the default 30s timeout.  Per-tool overrides can be
-    added later without breaking the route table structure.
+    Each entry uses the default 30s timeout unless it names its own; the COS-embedding USS-RS routes use
+    ``USS_COLD_PATH_TIMEOUT_SECONDS`` (COS_EMBEDDING_TOOLS).
     """
     _HYBRID = "/v1/search/hybrid"
-    return {
+    routes = {
         # ── unified-search-rs (Rust :8081) ─────────────────────────────────────
         "semantic_search": DispatchRoute(
             base_url=settings.SEMANTIC_SEARCH_URL,
@@ -485,6 +493,9 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             timeout=300.0,
         ),
     }
+    for tool in COS_EMBEDDING_TOOLS:
+        routes[tool] = replace(routes[tool], timeout=settings.USS_COLD_PATH_TIMEOUT_SECONDS)
+    return routes
 
 
 # ── Helpers ────────────────────────────────────────────────────────────

@@ -120,8 +120,12 @@ class Settings(BaseSettings):
     # ETDI-1.0.3140 (AC-ETDI-1.0.762): the lifecycle daemon's activity endpoint — every successful dispatch reports
     # activity here and auto-start asks it to wake a service (?wait=true); the native default is the HWC shim
     LIFECYCLE_ACTIVITY_URL: str = "http://127.0.0.1:8079/activity/"
-    # ETDI-1.0.3129 RED stub (AC-ETDI-1.0.725): the budget of a USS-RS route that may wake a cold COS
-    USS_COLD_PATH_TIMEOUT_SECONDS: float = SLA_TIMEOUT
+    # ETDI-1.0.3130 (AC-ETDI-1.0.725, f-5 ruling v0.894 option (a)): the budget of a USS-RS route that may wake a cold
+    # COS — USS's own cold path, so the first attempt waits out the wake instead of timing out into retries and
+    # breaker failures (5 concurrent callers opened the breaker at 30 s, NOTES/gateway-cold-cos-3129-2026-12-12)
+    USS_COLD_PATH_TIMEOUT_SECONDS: float = (
+        USS_COS_CONNECT_TIMEOUT_MS + USS_COS_WAKE_WAIT_SECS * 1000 + USS_COS_FIRST_EMBED_TIMEOUT_MS
+    ) / 1000
 
     # ── Audit ───────────────────────────────────────────────────────
     AUDIT_LOG_PATH: str = "logs/audit.jsonl"
