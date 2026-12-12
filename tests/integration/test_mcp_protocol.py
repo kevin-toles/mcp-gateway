@@ -92,16 +92,11 @@ class TestMCPToolsCall:
 
     async def test_call_semantic_search_with_valid_input(self, mcp_server):
         """If backend is running, returns result; if not, returns backend error."""
+        from tests.integration.semantic_search_contract import call_semantic_search
+
         async with Client(mcp_server) as client:
-            result = await client.call_tool(
-                "semantic_search",
-                {
-                    "query": "integration test",
-                    "source": "all",  # the MCP argument is source (7f5369c); collection is the backend field
-                    "top_k": 3,
-                    "threshold": 0.5,
-                },
-            )
+            # the MCP argument is source (7f5369c); collection is the backend field
+            result = await call_semantic_search(client)
             # Either succeeds (backend up) or returns error (backend down)
             # Both are valid MCP responses — we just verify protocol integrity
             assert result is not None
