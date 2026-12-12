@@ -11,6 +11,7 @@ from fastmcp import Client
 from src.core.config import Settings
 from src.security.output_sanitizer import OutputSanitizer
 from src.server import create_mcp_server
+import src.tool_dispatcher as td
 from src.tool_dispatcher import ToolDispatcher
 from src.tool_registry import ToolRegistry
 from tests.integration.semantic_search_contract import call_semantic_search
@@ -49,6 +50,10 @@ async def test_a_backend_down_answer_is_a_valid_protocol_response(backend_503_se
 async def test_a_backend_answer_is_returned_as_is(monkeypatch):
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"results": [], "total": 0})
+
+    async def no_activity(service_name, activity_url=None):  # a success reports activity to the live lifecycle daemon (:8079): never here
+        return None
+    monkeypatch.setattr(td, "_report_activity", no_activity)
 
     dispatcher = ToolDispatcher(Settings())
     dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
