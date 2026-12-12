@@ -96,6 +96,7 @@ asyncio_mode = "auto"
 timeout = 30
 markers = [
     "integration: marks tests requiring live backend services",
+    "real_activity_report: runs the real activity report (to a recording transport), not the suite-wide stub",
 ]
 
 [tool.ruff]
