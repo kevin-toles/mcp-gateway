@@ -7,5 +7,6 @@ ARGS = {"query": "integration test", "source": "all", "top_k": 3, "threshold": 0
 
 
 async def call_semantic_search(client):
-    """Call semantic_search the way the integration test does; return the CallToolResult."""
-    return await client.call_tool("semantic_search", ARGS)
+    """Call semantic_search the way the integration test does; return the CallToolResult — a backend error comes back as
+    the tool's error result (is_error, text naming the backend), not a raised ToolError (ETDI-1.0.3128)."""
+    return await client.call_tool("semantic_search", ARGS, raise_on_error=False)
