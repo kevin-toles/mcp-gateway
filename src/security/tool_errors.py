@@ -309,6 +309,9 @@ HANDLER_TOOLS: frozenset[str] = frozenset(
 RETIRED_TOOLS: dict[str, str] = {
     "foundation_search": 'uss_ring_search(scope="theory")',
     "uss_scientific_search": 'uss_ring_search(scope="theory")',
+    # ETDI-1.0.2988 (AC-ETDI-1.0.730, §9 OQ#125 option 4, R5): USS-RS no longer takes raw Cypher, for one release
+    "graph_query": "graph_operation(operation, params) — operations: traverse, chapter_neighbours, concept_prerequisites, chapter_passages, chapter_lookup, concept_lookup, find_by_text, nodes_by_property, graph_counts, schema_summary",
+    "uss_graph_query": "graph_operation(operation, params) — operations: traverse, chapter_neighbours, concept_prerequisites, chapter_passages, chapter_lookup, concept_lookup, find_by_text, nodes_by_property, graph_counts, schema_summary",
 }
 
 

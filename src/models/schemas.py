@@ -1603,6 +1603,26 @@ class USSFitnessBatchInput(BaseModel):
     requests: list[dict] = Field(..., min_length=1)
 
 
+#: USS-RS's named graph operations (ETDI-1.0.2988, AC-ETDI-1.0.730, §9 OQ#125 option 4; unified-search-rs 7fc619b
+#: graph_ops.rs) — the only graph queries agents send.
+GRAPH_OPERATIONS = ("traverse", "chapter_neighbours", "concept_prerequisites", "chapter_passages", "chapter_lookup",
+                    "concept_lookup", "find_by_text", "nodes_by_property", "graph_counts", "schema_summary")
+
+
+class GraphOperationInput(BaseModel):
+    """Input for graph_operation — one USS-RS named graph operation; USS-RS checks the params (unknown keys refused)."""
+
+    operation: str
+    params: dict = Field(default_factory=dict)
+
+    @field_validator("operation")
+    @classmethod
+    def known_operation(cls, v: str) -> str:
+        if v not in GRAPH_OPERATIONS:
+            raise ValueError(f"operation must be one of: {', '.join(GRAPH_OPERATIONS)}")
+        return v
+
+
 class USSGraphQueryInput(BaseModel):
     """Input for uss_graph_query — read-only Cypher query against the knowledge graph."""
 

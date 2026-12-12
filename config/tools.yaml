@@ -27,11 +27,13 @@ tools:
     tags: [search, rag, internal]
 
   # ── KB Search Facade — Graph Tools (routed to unified-search-rs :8081) ──
-  - name: graph_query
-    description: "Query the Neo4j knowledge graph using read-only Cypher. Returns nodes, edges, and relationship properties. Use for precise topology lookups: service dependencies, concept links, pattern membership. Routes to unified-search-rs (:8081) /v1/graph/query. See uss_graph_query for the native Rust equivalent."
-    when_to_use: "Use when the question is relational: 'what services depend on X?', 'show all concepts linked to Y'. Pairs with graph_traverse for neighborhood expansion. Part of W-6 (Graph-Grounded KB Research)."
+  # graph_query and uss_graph_query are retired (ETDI-1.0.2988, AC-ETDI-1.0.730, §9 OQ#125 option 4): USS-RS no longer
+  # takes raw Cypher; a call answers a "retired" error naming graph_operation and its operations (RETIRED_TOOLS).
+  - name: graph_operation
+    description: "Run one named query on the knowledge graph (unified-search-rs /v1/graph/operations): pass operation and its params; the answer is {operation, count, records}. Operations and params (unknown keys are refused): traverse {start_id, relationship_types?, max_depth? 1-10 (2), limit? 1-10000 (20)}; chapter_neighbours {chapter_id, kind: similar | top_similar | theory_overlap}; concept_prerequisites {concept_id, limit? 1-50 (3)}; chapter_passages {chapter_id, passage_ids? (1-200), with_relations? (false), passage_id? (with with_relations)}; chapter_lookup {chapter_id} or {book_id, chapter_number}; concept_lookup {names (1-50), kind: count | diagrams}; find_by_text {target: chapter_title | concept_name | code_concept_bridge | similar_chapters_by_title | taxonomy_terms, text (1-128 chars), limit? 1-25 (10)}; nodes_by_property {label, value, limit? 1-100 (10)}; graph_counts {label?}; schema_summary {} (labels, relationship types, property keys and what the operations can query)."
+    when_to_use: "Use when the question is relational: chapters similar to one chapter, a concept's prerequisites, which chapters cover a concept, how many nodes of a kind exist. Start with schema_summary when unsure what the graph holds. Pairs with graph_traverse for neighborhood expansion. Part of W-6 (Graph-Grounded KB Research)."
     tier: gold
-    tags: [graph, query, neo4j]
+    tags: [graph, query, neo4j, uss-rs]
 
   - name: graph_traverse
     description: "Walk the knowledge graph from one start node (its key) up to max_depth hops. Returns one row per distinct node reached (the start excluded), nearest first, at most limit rows: each with id, label, depth (shortest hop count) and path_types (the relationship types along its route), plus returned (rows in this response) and total_reached (distinct nodes reached within max_depth)."
@@ -428,7 +430,7 @@ tools:
 
   # ── unified-search-rs (Rust :8081) ────────────────────────────────────────────
   # Routes in tool_dispatcher.py keyed to UNIFIED_SEARCH_RS_URL.
-  # uss_graph_query / uss_graph_traverse reach unified-search-rs /v1/graph/query and /v1/graph/traverse.
+  # uss_graph_traverse reaches unified-search-rs /v1/graph/traverse; graph queries go through graph_operation.
 
   - name: uss_ring_search
     description: "Concentric search: the best match for the query (ring_0, with its hit context) plus related material found across the knowledge taxonomy and the chapter graph, grouped in rings by level (rings: ring level → items). Each item carries its score, ring_level and edge_type (how it was reached), with provenance_chains, suggested_searches and underlying_theory beside the rings; fetch full text with uss_hydrate. Higher recall than hybrid search. For code or diagrams beside the answer, pass include_code_chunks=true (the code blocks of the hit's own chapter) and/or include_diagrams=true (the diagrams that illustrate the hit's concept)."
@@ -459,12 +461,6 @@ tools:
     when_to_use: "Use for CI/CD fitness gate checking multiple constraints in one call."
     tier: gold
     tags: [fitness, architecture, batch, uss-rs]
-
-  - name: uss_graph_query
-    description: "[PENDING: requires /v1/graph/query endpoint in uss-server] Read-only Cypher query against Neo4j knowledge graph. Same interface as graph_query. Will replace graph_query once the graph API is added to unified-search-rs."
-    when_to_use: "PENDING. Use graph_query in the meantime. Same use case: topology lookups, concept links, service dependency queries."
-    tier: gold
-    tags: [graph, query, neo4j, uss-rs, pending]
 
   - name: uss_graph_traverse
     description: "Walk the knowledge graph from one start node: one row per distinct node reached (the start excluded) with id, label, depth (shortest hop count) and path_types (the relationship types along its route), plus returned (rows in this response) and total_reached (distinct nodes reached within max_depth). top_k is the row limit."

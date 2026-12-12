@@ -120,7 +120,7 @@ _TOOL_SERVICE_NAMES: dict[str, str] = {
     "pattern_search": make_service_key("semantic-search"),
     "code_analyze": make_service_key("audit-service"),
     "code_pattern_audit": make_service_key("audit-service"),
-    "graph_query": make_service_key("semantic-search"),
+    "graph_operation": make_service_key("semantic-search"),
     "llm_complete": make_service_key("llm-gateway"),
     "a2a_send_message": make_service_key("ai-agents"),
     "a2a_get_task": make_service_key("ai-agents"),
@@ -156,7 +156,6 @@ _TOOL_SERVICE_NAMES: dict[str, str] = {
     "uss_hydrate": make_service_key("semantic-search"),
     "uss_fitness_evaluate": make_service_key("semantic-search"),
     "uss_fitness_batch": make_service_key("semantic-search"),
-    "uss_graph_query": make_service_key("semantic-search"),
     "uss_graph_traverse": make_service_key("semantic-search"),
     # Item 36: inference-service-cpp (HWC F2, P0)
     "inference": make_service_key("inference-service-cpp"),
@@ -229,9 +228,11 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
             base_url=settings.SEMANTIC_SEARCH_URL,
             path="/v1/search/hybrid",
         ),
-        "graph_query": DispatchRoute(
-            base_url=settings.SEMANTIC_SEARCH_URL,
-            path="/v1/graph/query",
+        # ETDI-1.0.2988 (AC-ETDI-1.0.730, §9 OQ#125 option 4): USS-RS's named graph operations replace the raw Cypher
+        # route; graph_query and uss_graph_query are retired (tool_errors.RETIRED_TOOLS)
+        "graph_operation": DispatchRoute(
+            base_url=settings.UNIFIED_SEARCH_RS_URL,
+            path="/v1/graph/operations",
         ),
         "graph_traverse": DispatchRoute(
             base_url=settings.SEMANTIC_SEARCH_URL,
@@ -465,10 +466,6 @@ def _build_routes(settings: Settings) -> dict[str, DispatchRoute]:
         "uss_fitness_batch": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
             path="/v1/fitness/batch",
-        ),
-        "uss_graph_query": DispatchRoute(
-            base_url=settings.UNIFIED_SEARCH_RS_URL,
-            path="/v1/graph/query",
         ),
         "uss_graph_traverse": DispatchRoute(
             base_url=settings.UNIFIED_SEARCH_RS_URL,
