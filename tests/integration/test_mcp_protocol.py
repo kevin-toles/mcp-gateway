@@ -42,41 +42,27 @@ def mcp_server():
 
 
 class TestMCPToolsList:
-    """tools/list returns all 22 tools with correct metadata."""
+    """tools/list returns every registered tool with correct metadata."""
 
     async def test_list_returns_all_tools(self, mcp_server):
+        """tools/list over the protocol returns exactly the registered tools: graph_operation listed, the retired
+        graph_query / uss_graph_query not (ETDI-1.0.2988, AC-.730). The fixed 16-name set predated the 67-tool registry."""
+        from pathlib import Path
+
+        registry = ToolRegistry(Path(__file__).parent.parent.parent / "config" / "tools.yaml")
         async with Client(mcp_server) as client:
             tools = await client.list_tools()
             tool_names = {t.name for t in tools}
-            expected = {
-                # Search
-                "semantic_search",
-                "hybrid_search",
-                # Code analysis
-                "code_analyze",
-                "code_pattern_audit",
-                # Graph / LLM
-                "graph_operation",
-                "llm_complete",
-                # A2A agent tools
-                "a2a_send_message",
-                "a2a_get_task",
-                "a2a_cancel_task",
-                # Book / document pipeline
-                "convert_pdf",
-                "extract_book_metadata",
-                "batch_extract_metadata",
-                "generate_taxonomy",
-                "enrich_book_metadata",
-                "enhance_guideline",
-                "analyze_taxonomy_coverage",
-            }
-            assert tool_names == expected
+            assert tool_names == registry.tool_names()
+            assert "graph_operation" in tool_names
+            assert not {"graph_query", "uss_graph_query"} & tool_names
 
-    async def test_tool_count_is_twenty_two(self, mcp_server):
+    async def test_tool_count_is_sixty_seven(self, mcp_server):
+        # 67, as tests/unit/test_tool_registry.py: .2988 (OQ#125, AC-.730) retired graph_query + uss_graph_query and
+        # added graph_operation (68 -> 67); the 22 predated the registry's growth
         async with Client(mcp_server) as client:
             tools = await client.list_tools()
-            assert len(tools) == 22
+            assert len(tools) == 67
 
     async def test_each_tool_has_description(self, mcp_server):
         async with Client(mcp_server) as client:
@@ -111,7 +97,7 @@ class TestMCPToolsCall:
                 "semantic_search",
                 {
                     "query": "integration test",
-                    "collection": "all",
+                    "source": "all",  # the MCP argument is source (7f5369c); collection is the backend field
                     "top_k": 3,
                     "threshold": 0.5,
                 },
@@ -168,4 +154,4 @@ class TestMCPProtocolIntegrity:
 
         results = await asyncio.gather(*[list_once() for _ in range(5)])
         for tools in results:
-            assert len(tools) == 22
+            assert len(tools) == 67  # the registered tool count (test_tool_count_is_sixty_seven)
