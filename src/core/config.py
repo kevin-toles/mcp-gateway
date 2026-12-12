@@ -27,6 +27,9 @@ SLA_TIMEOUT: float = 30.0
 USS_COS_CONNECT_TIMEOUT_MS: int = 1_000
 USS_COS_WAKE_WAIT_SECS: int = 120
 USS_COS_FIRST_EMBED_TIMEOUT_MS: int = 15_000
+# the margin, stated: USS caps its HWC wake request at COS_WAKE_WAIT_SECS + 5 s (profile_encoder.rs), so its own worst
+# case is connect + (wake wait + 5) + first embed
+USS_COS_WAKE_REQUEST_SLACK_SECS: int = 5
 ServiceKey = NewType("ServiceKey", str)
 
 
@@ -124,7 +127,8 @@ class Settings(BaseSettings):
     # COS — USS's own cold path, so the first attempt waits out the wake instead of timing out into retries and
     # breaker failures (5 concurrent callers opened the breaker at 30 s, NOTES/gateway-cold-cos-3129-2026-12-12)
     USS_COLD_PATH_TIMEOUT_SECONDS: float = (
-        USS_COS_CONNECT_TIMEOUT_MS + USS_COS_WAKE_WAIT_SECS * 1000 + USS_COS_FIRST_EMBED_TIMEOUT_MS
+        USS_COS_CONNECT_TIMEOUT_MS + (USS_COS_WAKE_WAIT_SECS + USS_COS_WAKE_REQUEST_SLACK_SECS) * 1000
+        + USS_COS_FIRST_EMBED_TIMEOUT_MS
     ) / 1000
 
     # ── Audit ───────────────────────────────────────────────────────
