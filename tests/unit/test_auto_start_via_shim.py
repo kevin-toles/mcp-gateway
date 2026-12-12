@@ -47,7 +47,9 @@ async def test_dead_service_is_started_by_the_shim_not_the_gateway(dispatcher):
         assert await dispatcher._try_auto_start("code-orchestrator", "http://localhost:8083") is True
     local_spawn.assert_not_called()
     url = str(post.call_args.args[0] if post.call_args.args else post.call_args.kwargs["url"])
-    assert url.startswith("http://127.0.0.1:8079/activity/code-orchestrator?wait=true")
+    # ETDI-1.0.3140: the shim address is Settings.LIFECYCLE_ACTIVITY_URL (native default 127.0.0.1:8079/activity/,
+    # a refused port under the suite's config)
+    assert url.startswith(f"{dispatcher._settings.LIFECYCLE_ACTIVITY_URL}code-orchestrator?wait=true")
 
 
 async def test_shim_not_ready_is_a_failure_and_counts_toward_cooldown(dispatcher):

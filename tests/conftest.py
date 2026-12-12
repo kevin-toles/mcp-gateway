@@ -35,3 +35,22 @@ def _audit_middleware_to_tmp(tmp_path, monkeypatch):
         if isinstance(node, AuditMiddleware):   # the real app's own instance, possibly built in an earlier test
             monkeypatch.setattr(node, "log_path", target)
         node = getattr(node, "app", None)
+
+
+# ETDI-1.0.3140 (AC-ETDI-1.0.762): no test reaches the live lifecycle daemon (127.0.0.1:8079). The activity endpoint
+# points at a refused port for every Settings a test builds (env) and for the import-time singleton, and the
+# fire-and-forget activity report is stubbed unless a test is marked real_activity_report (it then records it).
+REFUSED_LIFECYCLE_URL = "http://127.0.0.1:1/activity/"
+
+
+@pytest.fixture(autouse=True)
+def _no_live_lifecycle_daemon(request, monkeypatch):
+    import src.tool_dispatcher as td
+    from src.core import config
+
+    monkeypatch.setenv("MCP_GATEWAY_LIFECYCLE_ACTIVITY_URL", REFUSED_LIFECYCLE_URL)
+    monkeypatch.setattr(config.settings, "LIFECYCLE_ACTIVITY_URL", REFUSED_LIFECYCLE_URL)
+    if request.node.get_closest_marker("real_activity_report") is None:
+        async def no_activity(service_name, activity_url):
+            return None
+        monkeypatch.setattr(td, "_report_activity", no_activity)

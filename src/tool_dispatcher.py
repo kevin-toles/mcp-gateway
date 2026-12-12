@@ -43,10 +43,8 @@ logger = logging.getLogger(__name__)
 # USS-RS's switch for its internal view (BEH-11.11 step 6); see ToolDispatcher.admin.
 _INCLUDE_INTERNAL = "include_internal"
 
-# Lifecycle daemon activity-report endpoint. Every successful dispatch
-# POSTs here so the Rust ServiceRegistry transitions the target service
-# Cold/Warm → Hot. Fire-and-forget — failures are silently ignored.
-_LIFECYCLE_ACTIVITY_URL = "http://127.0.0.1:8079/activity/"
+# Lifecycle daemon activity reports: every successful dispatch POSTs to Settings.LIFECYCLE_ACTIVITY_URL (ETDI-1.0.3140)
+# so the Rust ServiceRegistry transitions the target service Cold/Warm → Hot. Fire-and-forget — failures are ignored.
 _lifecycle_client: httpx.AsyncClient | None = None
 
 
@@ -57,11 +55,11 @@ def _get_lifecycle_client() -> httpx.AsyncClient:
     return _lifecycle_client
 
 
-async def _report_activity(service_name: str) -> None:
-    """Fire-and-forget POST to lifecycle daemon after a successful dispatch."""
+async def _report_activity(service_name: str, activity_url: str) -> None:
+    """Fire-and-forget POST to the lifecycle daemon's ``activity_url`` after a successful dispatch."""
     try:
         client = _get_lifecycle_client()
-        await client.post(f"{_LIFECYCLE_ACTIVITY_URL}{service_name}")
+        await client.post(f"{activity_url}{service_name}")
     except Exception:
         pass
 
@@ -737,7 +735,7 @@ class ToolDispatcher:
             pass  # Down or still starting — the shim decides.
 
         wait_secs = max(1, int(health_timeout_for(key)))
-        url = f"{_LIFECYCLE_ACTIVITY_URL}{key}?wait=true&timeout_secs={wait_secs}"
+        url = f"{self._settings.LIFECYCLE_ACTIVITY_URL}{key}?wait=true&timeout_secs={wait_secs}"
         logger.info("Requesting %s from lifecycle daemon (wait ≤ %ss)", key, wait_secs)
         try:
             async with httpx.AsyncClient(timeout=wait_secs + 5.0) as shim:
@@ -889,7 +887,7 @@ class ToolDispatcher:
                     _status = "success" if result.status_code < 400 else "error"
                     TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status=_status).inc()
                     if result.status_code < 500:
-                        await _report_activity(service_name)
+                        await _report_activity(service_name, self._settings.LIFECYCLE_ACTIVITY_URL)
                     return result
 
             if last_exc is not None:
@@ -923,7 +921,7 @@ class ToolDispatcher:
                 _status = "success" if result.status_code < 400 else "error"
                 TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status=_status).inc()
                 if result.status_code < 500:
-                    await _report_activity(service_name)
+                    await _report_activity(service_name, self._settings.LIFECYCLE_ACTIVITY_URL)
                 return result
 
             TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status="error").inc()
@@ -1065,7 +1063,7 @@ class ToolDispatcher:
                 timeout=route.timeout,
             ) as response:
                 await cb.on_success()
-                await _report_activity(service_name)
+                await _report_activity(service_name, self._settings.LIFECYCLE_ACTIVITY_URL)
                 async for line in response.aiter_lines():
                     yield line
         except (httpx.ConnectError, httpx.ConnectTimeout) as err:
@@ -1082,7 +1080,7 @@ class ToolDispatcher:
                     timeout=route.timeout,
                 ) as response:
                     await cb.on_success()
-                    await _report_activity(service_name)
+                    await _report_activity(service_name, self._settings.LIFECYCLE_ACTIVITY_URL)
                     async for line in response.aiter_lines():
                         yield line
             except (httpx.ConnectError, httpx.ConnectTimeout):

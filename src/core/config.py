@@ -111,7 +111,8 @@ class Settings(BaseSettings):
     CIRCUIT_BREAKER_RECOVERY_SECONDS: float = 5.0   # Seconds before HALF_OPEN probe (reduced from 30s for SLA)
     DISPATCH_MAX_RETRIES: int = 2  # Max retry attempts for transient failures
     DISPATCH_RETRY_BASE_DELAY: float = 0.5  # Base delay in seconds (exponential backoff)
-    # ETDI-1.0.3139 RED stub (AC-ETDI-1.0.762): the lifecycle daemon's activity endpoint (dispatch does not read it yet)
+    # ETDI-1.0.3140 (AC-ETDI-1.0.762): the lifecycle daemon's activity endpoint — every successful dispatch reports
+    # activity here and auto-start asks it to wake a service (?wait=true); the native default is the HWC shim
     LIFECYCLE_ACTIVITY_URL: str = "http://127.0.0.1:8079/activity/"
 
     # ── Audit ───────────────────────────────────────────────────────

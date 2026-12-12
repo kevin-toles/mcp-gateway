@@ -147,7 +147,7 @@ def test_a_failing_preflight_on_an_external_tool_is_a_coarse_unavailable(monkeyp
     backend_port = _free_port()
     shim, _, _ = _fake_lifecycle(backend_port, wakes=False)
     monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
-    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
+    monkeypatch.setenv("MCP_GATEWAY_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
     client, dispatcher = _client(FIXTURE["hybrid"])
     try:
         resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
@@ -232,7 +232,7 @@ def test_a_diagnostics_call_wakes_a_cold_backend_then_serves(tool, args, monkeyp
     backend_port = _free_port()   # nothing listening: the backend is cold
     shim, started, posts = _fake_lifecycle(backend_port, wakes=True)
     monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
-    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
+    monkeypatch.setenv("MCP_GATEWAY_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
     try:
         client, dispatcher = _client(FIXTURE["hybrid"])
         resp = client.post(f"/api/v1/tools/{tool}?diagnostics=true", json=args)
@@ -251,7 +251,7 @@ def test_a_backend_still_unhealthy_after_the_wake_is_a_coarse_unavailable(monkey
     backend_port = _free_port()
     shim, _, posts = _fake_lifecycle(backend_port, wakes=False)
     monkeypatch.setenv("MCP_GATEWAY_UNIFIED_SEARCH_RS_URL", f"http://127.0.0.1:{backend_port}")
-    monkeypatch.setattr(src.tool_dispatcher, "_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
+    monkeypatch.setenv("MCP_GATEWAY_LIFECYCLE_ACTIVITY_URL", f"http://127.0.0.1:{shim.server_address[1]}/activity/")
     try:
         client, dispatcher = _client(FIXTURE["hybrid"])
         resp = client.post("/api/v1/tools/semantic_search?diagnostics=true", json={"query": "fencing tokens"})
