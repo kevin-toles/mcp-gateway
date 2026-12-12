@@ -106,3 +106,49 @@ async def test_one_caller_during_a_60s_wake_succeeds_first_time(monkeypatch):
         result = await _call(client)
     breaker = dispatcher._cb_registry.get(str(td._TOOL_SERVICE_NAMES["semantic_search"]))
     assert (result.is_error, len(attempts), breaker.failure_count) == (False, 1, 0), (result, attempts)
+
+
+def _always(monkeypatch, outcome):
+    """The real server + dispatcher over a backend whose every request ends in ``outcome(request)``."""
+    attempts: list[float] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.extensions["timeout"]["read"])
+        return outcome(request)
+
+    async def no_activity(service_name, activity_url=None):
+        return None
+    monkeypatch.setattr(td, "_report_activity", no_activity)
+    dispatcher = ToolDispatcher(Settings())
+    dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async def no_auto_start(service_name, base_url):
+        return False
+    dispatcher._try_auto_start = no_auto_start
+    dispatcher._retry_base_delay = 0.0
+    return create_mcp_server(ToolRegistry(CONFIG), dispatcher, OutputSanitizer()), attempts
+
+
+async def test_a_backend_that_never_answers_fails_once_after_the_cold_path_budget(monkeypatch):
+    """f-5 v0.898: the one attempt already covers USS's whole cold path, so a ReadTimeout is not retried — otherwise a
+    down backend holds the caller 3 x 141 + 1.5 s instead of 141 s."""
+    def never(request):
+        raise httpx.ReadTimeout("no answer within the read budget", request=request)
+    server, attempts = _always(monkeypatch, never)
+    async with Client(server) as client:
+        result = await _call(client)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert (result.is_error, attempts) == (True, [Settings().USS_COLD_PATH_TIMEOUT_SECONDS]), (text, attempts)
+    assert "timed out after 141" in text, text
+
+
+@pytest.mark.parametrize("outcome", ["503", "connect"])
+async def test_connect_errors_and_5xx_keep_their_retries(monkeypatch, outcome):
+    def answer(request):
+        if outcome == "connect":
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(503, text="not ready")
+    server, attempts = _always(monkeypatch, answer)
+    async with Client(server) as client:
+        result = await _call(client)
+    assert (result.is_error, len(attempts)) == (True, 3), attempts
