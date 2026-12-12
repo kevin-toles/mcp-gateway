@@ -145,8 +145,10 @@ class TestDispatchRouting:
 class TestTimeout:
     """AC-2.2: Per-tool timeout; AC-2.5: ToolTimeoutError on timeout."""
 
+    # ETDI-1.0.3130: semantic_search now has USS's cold-COS budget (test_uss_cold_cos_budget.py); the 30 s default is
+    # pinned on graph_traverse, a USS-RS route that never encodes through COS
     def test_default_timeout_is_30s(self, dispatcher):
-        route = dispatcher.get_route("semantic_search")
+        route = dispatcher.get_route("graph_traverse")
         assert route.timeout == 30.0
 
     def test_custom_timeout_on_route(self):
@@ -166,9 +168,9 @@ class TestTimeout:
         dispatcher._client = httpx.AsyncClient(transport=transport)
 
         with pytest.raises(ToolTimeoutError) as exc_info:
-            await dispatcher.dispatch("semantic_search", {"query": "slow"})
+            await dispatcher.dispatch("graph_traverse", {"query": "slow"})
 
-        assert exc_info.value.tool_name == "semantic_search"
+        assert exc_info.value.tool_name == "graph_traverse"
         assert exc_info.value.timeout_seconds == 30.0
 
     @pytest.mark.asyncio
@@ -179,8 +181,8 @@ class TestTimeout:
         transport = httpx.MockTransport(slow_handler)
         dispatcher._client = httpx.AsyncClient(transport=transport)
 
-        with pytest.raises(ToolTimeoutError, match="semantic_search.*30"):
-            await dispatcher.dispatch("semantic_search", {"query": "slow"})
+        with pytest.raises(ToolTimeoutError, match="graph_traverse.*30"):
+            await dispatcher.dispatch("graph_traverse", {"query": "slow"})
 
 
 # ═══════════════════════════════════════════════════════════════════════
