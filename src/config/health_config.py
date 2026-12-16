@@ -73,7 +73,8 @@ def _build_tables() -> tuple[dict[str, str], dict[str, str], dict[str, int], dic
 
     for name, svc in manifest.items():
         keys = [name, *svc.get("aliases", [])]
-        command = svc["spawn"].replace("${POC_ROOT}", root)
+        # ${ENV_DRIFT}: the pre-spawn env check's mode, as src/manifest.rs spawn_cmd fills it (ETDI-1.0.3144).
+        command = svc["spawn"].replace("${POC_ROOT}", root).replace("${ENV_DRIFT}", svc.get("env_drift", "refuse"))
         for key in keys:
             tiers[key] = svc["tier"]
             commands[key] = command

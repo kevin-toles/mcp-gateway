@@ -23,6 +23,13 @@
 #     (model-heavy services: 600 / 0 → Hot 10 min, then Cold and stopped).
 #   - `aliases` are extra Python-side lookup keys; Rust registers the primary
 #     name only.
+#   - Venv services run `scripts/hwc_env_check.sh ${ENV_DRIFT}` before starting:
+#     the venv is checked against pyproject [project].dependencies (missing or
+#     out-of-range package, or no .venv at all, is drift). `env_drift` fills
+#     ${ENV_DRIFT}: "refuse" (default, every tier) stops the spawn with exit 78
+#     naming each package; "flag" logs the same report and starts the service.
+#     No spawn line ever creates a venv or runs pip: installs need the user's yes
+#     (ETDI-1.0.3144, AC-ETDI-1.0.767).
 #
 # After editing: no rebuild needed for Python; the Rust daemon reads this file
 # at startup (restart the shim to pick up changes). The embedded compile-time
@@ -36,7 +43,7 @@ port = 8080
 tier = "hot"
 runtime = "auto"
 min_tier = "warm"
-spawn = "cd ${POC_ROOT}/llm-gateway && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8080"
+spawn = "cd ${POC_ROOT}/llm-gateway && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8080"
 
 [services.mcp-gateway]
 port = 8087
@@ -44,7 +51,7 @@ tier = "hot"
 runtime = "auto"
 min_tier = "warm"
 # dev turns authentication off explicitly; the gateway default is on (AC-ETDI-1.0.438, v0.257)
-spawn = "cd ${POC_ROOT}/mcp-gateway && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && MCP_GATEWAY_AUTH_ENABLED=false .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087"
+spawn = "cd ${POC_ROOT}/mcp-gateway && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && MCP_GATEWAY_AUTH_ENABLED=false .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8087"
 
 [services.semantic-search]
 port = 8081
@@ -60,7 +67,7 @@ spawn = "cd ${POC_ROOT}/unified-search-rs && PORT=8081 ./target/release/uss-serv
 port = 8082
 tier = "warm"
 runtime = "native"
-spawn = "cd ${POC_ROOT}/ai-agents && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8082"
+spawn = "cd ${POC_ROOT}/ai-agents && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8082"
 
 [services.code-orchestrator]
 port = 8083
@@ -73,13 +80,13 @@ runtime = "native"
 hot_idle_secs = 600
 warm_idle_secs = 0
 ready_path = "/ready"
-spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CHAPTER_MAX_SHARE=0.60 CHAPTER_CHECK_MIN_PAGES=100 CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
+spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CHAPTER_MAX_SHARE=0.60 CHAPTER_CHECK_MIN_PAGES=100 CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
 
 [services.audit-service]
 port = 8084
 tier = "warm"
 runtime = "native"
-spawn = "cd ${POC_ROOT}/audit-service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8084"
+spawn = "cd ${POC_ROOT}/audit-service && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8084"
 
 # inference-service-cpp: actual port is INFERENCE_PORT env (default 8085).
 [services.inference-service-cpp]
@@ -103,7 +110,7 @@ spawn = "cd ${POC_ROOT}/inference-service-cpp && ./run_native.sh"
 port = 8086
 tier = "cold"
 runtime = "native"
-spawn = "cd ${POC_ROOT}/context-management-service && (test -x .venv/bin/python || (python3 -m venv .venv && .venv/bin/pip install -q -e .)) && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8086"
+spawn = "cd ${POC_ROOT}/context-management-service && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8086"
 
 # struct-analyzer: Go binary, built before first spawn. `serve` subcommand is
 # required — running without it prints usage and exits.

@@ -70,9 +70,14 @@ pub struct ManifestService {
     /// ETDI BEH-12.06 step 3: a Prometheus endpoint whose work counters are read as activity (stock llama-server).
     #[serde(default)]
     pub activity_metrics_path: Option<String>,
-    /// ETDI-1.0.3143 (AC-ETDI-1.0.767) RED stub: the pre-spawn env check's mode, "refuse" | "flag".
-    #[serde(default)]
+    /// ETDI-1.0.3144 (AC-ETDI-1.0.767): the pre-spawn env check's mode, filled into `${ENV_DRIFT}` in `spawn`.
+    /// "refuse" (default, every tier) = drift stops the spawn; "flag" = drift is logged and the spawn continues.
+    #[serde(default = "default_env_drift")]
     pub env_drift: String,
+}
+
+fn default_env_drift() -> String {
+    "refuse".to_string()
 }
 
 fn default_health_path() -> String {
@@ -87,7 +92,7 @@ impl ManifestService {
     /// The spawn command ready for `spawn::spawn_native_process`:
     /// `${POC_ROOT}` expanded and wrapped in `sh -c '...'`.
     pub fn spawn_cmd(&self) -> String {
-        let expanded = self.spawn.replace("${POC_ROOT}", &poc_root());
+        let expanded = self.spawn.replace("${POC_ROOT}", &poc_root()).replace("${ENV_DRIFT}", &self.env_drift);
         format!("sh -c '{}'", expanded)
     }
 
@@ -130,6 +135,9 @@ fn parse(source: &str) -> Result<Manifest, String> {
     let manifest: Manifest = toml::from_str(source).map_err(|e| e.to_string())?;
     let ceiling = crate::lifecycle::MAX_REQUEST_SECS_CEILING;
     for (name, svc) in &manifest.services {
+        if !matches!(svc.env_drift.as_str(), "refuse" | "flag") {
+            return Err(format!("services.{name}.env_drift = {:?}: must be \"refuse\" or \"flag\"", svc.env_drift));
+        }
         for (field, value) in [
             ("max_request_secs", svc.max_request_secs),
             ("health_kill_grace_secs", svc.health_kill_grace_secs),
