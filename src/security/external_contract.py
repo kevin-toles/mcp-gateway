@@ -77,7 +77,7 @@ HYBRID_VISIBLE_KEYS: frozenset[str] = frozenset({"id", "type", "secondary_tags"}
 # Every key an external response may carry (the leak tests assert nothing outside it).
 ALLOWED_KEYS: frozenset[str] = frozenset(
     {"results", "suggested_searches", "suggested_searches_heading", "id", "type", "depth", "concept", "error",
-     "secondary_tags", "execution_status", "retrieval_outcome"} | {k for k, _ in _KEPT} | set(_SECONDARY_TAG_KEPT)
+     "secondary_tags", "execution_status", "retrieval_outcome", "shelf"} | {k for k, _ in _KEPT} | set(_SECONDARY_TAG_KEPT)
 )
 
 
@@ -154,18 +154,19 @@ def _project(body: Any, collection: str = "", status_code: int = 200, tool: str 
 
 
 def _ring(body: dict) -> dict:
-    """Ring 0's hit (plus its context points), then each ring in ring order, then Ring 6, then diagrams and code
-    examples — one flat list, ring numbers and grouping dropped."""
+    """Ring 0's hit (plus its context points), then the other shelf's hit (plus its context points), then each ring in
+    ring order, then Ring 6, then diagrams and code examples — one flat list, ring numbers and grouping dropped; each
+    ring-search item keeps its `shelf` (ETDI-1.0.3247, AC-ETDI-1.0.769, BEH-11.08 steps 4a/4b)."""
     ordered: list[dict] = []
-    ring0 = body.get("ring_0") or {}
-    for key in ("result", "best_passage", "book"):
-        if isinstance(ring0.get(key), dict):
-            ordered.append(_item(ring0[key]))
+    for hit in (body.get("ring_0") or {}, body.get("ring_0_other_shelf") or {}):
+        for key in ("result", "best_passage", "book"):
+            if isinstance(hit.get(key), dict):
+                ordered.append(_ring_item(hit[key]))
     rings = body.get("rings") or {}
     for ring in sorted(rings, key=lambda k: int(k)):
-        ordered += [_item(r) for r in rings[ring] if isinstance(r, dict)]
+        ordered += [_ring_item(r) for r in rings[ring] if isinstance(r, dict)]
     theory = body.get("underlying_theory") or {}
-    ordered += [_item(t["result"]) for t in theory.get("results") or [] if isinstance(t.get("result"), dict)]
+    ordered += [_ring_item(t["result"]) for t in theory.get("results") or [] if isinstance(t.get("result"), dict)]
     for extra in ("diagrams", "academic_code_examples"):
         ordered += [_item(r) for r in body.get(extra) or [] if isinstance(r, dict)]
     out: dict = {"results": _dedup(ordered)}
@@ -205,6 +206,14 @@ def _item(result: dict, collection: str = "") -> dict:
     tags = next((s["secondary_tags"] for s in sources if isinstance(s, dict) and isinstance(s.get("secondary_tags"), list)), None)
     if tags:
         item["secondary_tags"] = [{k: t[k] for k in _SECONDARY_TAG_KEPT if k in t} for t in tags if isinstance(t, dict)]
+    return item
+
+
+def _ring_item(result: dict) -> dict:
+    """A ring-search result: `_item` plus the shelf USS-RS labelled it with ("software" / "theory"), when present."""
+    item = _item(result)
+    if result.get("shelf") in ("software", "theory"):
+        item["shelf"] = result["shelf"]
     return item
 
 

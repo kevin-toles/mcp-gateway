@@ -122,7 +122,8 @@ def is_empty_result(body: Any) -> bool:
     if "ring_0" in body or "rings" in body:
         rings = body.get("rings")
         ring_items = list(rings.values()) if isinstance(rings, dict) else [rings] if rings is not None else []
-        seen += [body.get("ring_0"), *ring_items]
+        # ETDI-1.0.3247 (AC-ETDI-1.0.769): the other shelf's Ring 0 hit is a result too
+        seen += [body.get("ring_0"), body.get("ring_0_other_shelf"), *ring_items]
     if not seen:
         return False
     return all(v is None or (isinstance(v, (list, dict)) and not v) for v in seen)
