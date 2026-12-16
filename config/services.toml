@@ -59,7 +59,10 @@ tier = "hot"
 runtime = "auto"
 min_tier = "warm"
 aliases = ["unified-search-rs"]
-spawn = "cd ${POC_ROOT}/unified-search-rs && PORT=8081 ./target/release/uss-server"
+# AC-ETDI-1.0.764 (.3241): uss-server needs NEO4J_PASSWORD; the wrapper reads it from the gitignored
+# mcp-gateway/config/uss-neo4j.env (template: config/uss-neo4j.env.example) and refuses (78) without it.
+# runtime = "auto": launchd (com.kevintoles.unified-search-rs) runs the same wrapper; this line documents it.
+spawn = "cd ${POC_ROOT}/unified-search-rs && PORT=8081 sh ${POC_ROOT}/mcp-gateway/scripts/uss_neo4j_env.sh ${POC_ROOT}/mcp-gateway/config/uss-neo4j.env -- ./target/release/uss-server"
 
 # ── Native services (Rust daemon respawns via health_failure_monitor) ────────
 

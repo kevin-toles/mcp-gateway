@@ -36,6 +36,8 @@ logs/
 # Environment
 .env
 .env.local
+# USS-RS Neo4j credential (AC-ETDI-1.0.764); template config/uss-neo4j.env.example
+config/uss-neo4j.env
 
 # OS
 .DS_Store
