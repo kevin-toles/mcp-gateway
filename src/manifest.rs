@@ -70,6 +70,9 @@ pub struct ManifestService {
     /// ETDI BEH-12.06 step 3: a Prometheus endpoint whose work counters are read as activity (stock llama-server).
     #[serde(default)]
     pub activity_metrics_path: Option<String>,
+    /// ETDI-1.0.3143 (AC-ETDI-1.0.767) RED stub: the pre-spawn env check's mode, "refuse" | "flag".
+    #[serde(default)]
+    pub env_drift: String,
 }
 
 fn default_health_path() -> String {
@@ -371,6 +374,51 @@ mod tests {
         for (name, svc) in &m.services {
             assert!(!svc.spawn.contains("/tmp/"), "{name}: spawn must not use /tmp: {}", svc.spawn);
         }
+    }
+
+    #[test]
+    fn venv_spawns_check_the_environment_and_never_install() {
+        // ETDI-1.0.3143 (AC-ETDI-1.0.767): no spawn line creates a venv or runs pip (no download or install
+        // without the user's yes; v0.909: the launchd-owned lines too), and every venv service checks its venv
+        // against the declared requirements, in the mode its `env_drift` field names, before it starts.
+        let m = parse(EMBEDDED_MANIFEST).unwrap();
+        for (name, svc) in &m.services {
+            for install in ["pip install", "-m venv", "pip3 install", "uv pip", "ensurepip"] {
+                assert!(!svc.spawn.contains(install), "{name}: spawn must not install ({install}): {}", svc.spawn);
+            }
+        }
+        let venv: Vec<_> = m.services.iter().filter(|(_, s)| s.spawn.contains(".venv/bin/")).collect();
+        assert_eq!(venv.len(), 6, "venv services");
+        for (name, svc) in venv {
+            let check = svc.spawn.find("hwc_env_check.sh ${ENV_DRIFT}")
+                .unwrap_or_else(|| panic!("{name}: spawn must run the env check in its env_drift mode: {}", svc.spawn));
+            let start = svc.spawn.find(".venv/bin/uvicorn").unwrap();
+            assert!(check < start, "{name}: the env check must run before the service starts: {}", svc.spawn);
+        }
+    }
+
+    #[test]
+    fn env_drift_defaults_to_refuse_for_every_service() {
+        // v0.909 ruling (1): default refuse for every tier; flag only where the manifest says so.
+        let m = parse(&one_service("")).expect("parses");
+        assert_eq!(m.services["x"].env_drift, "refuse");
+        let m = parse(&one_service("env_drift = \"flag\"")).expect("parses");
+        assert_eq!(m.services["x"].env_drift, "flag");
+    }
+
+    #[test]
+    fn env_drift_other_than_refuse_or_flag_is_a_manifest_error() {
+        let err = parse(&one_service("env_drift = \"warn\"")).expect_err("must be rejected");
+        assert!(err.contains("env_drift") && err.contains("warn"), "{err}");
+    }
+
+    #[test]
+    fn spawn_cmd_expands_env_drift() {
+        let toml = "[services.x]\nport = 1\ntier = \"cold\"\nruntime = \"native\"\nenv_drift = \"flag\"\nspawn = \"sh c.sh ${ENV_DRIFT} && run\"\n";
+        let cmd = parse(toml).unwrap().services["x"].spawn_cmd();
+        assert!(cmd.contains("sh c.sh flag && run") && !cmd.contains("${ENV_DRIFT}"), "{cmd}");
+        let defaulted = parse(&toml.replace("env_drift = \"flag\"\n", "")).unwrap().services["x"].spawn_cmd();
+        assert!(defaulted.contains("sh c.sh refuse && run"), "{defaulted}");
     }
 
     #[test]
