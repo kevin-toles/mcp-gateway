@@ -131,7 +131,13 @@ max_request_secs = 5400
 # STRUCT_ANALYZER_ALLOWED_ROOTS (AC-ETDI-1.0.614, §7, option (A)): SAS reads only under these roots and refuses
 # every other caller-named path; unset refuses all. Double-quoted inside the shim's sh -c '...' so the CRE root's
 # spaces and brackets survive.
-spawn = "cd ${POC_ROOT}/struct-analyzer-service && STRUCT_ANALYZER_ALLOWED_ROOTS=\"/Volumes/TDS-Primary-SSD/Code Reference Engine [CRE]:${POC_ROOT}\" STRUCT_ANALYZER_PORT=:8088 exec ./struct-analyzer serve"
+# ETDI-1.0.3286: STRUCT_ANALYZER_RESULT_CACHE_ROOT, SAS's result cache (keys carry the SAS and parser versions; SAS
+# makes its subfolders on first use). ETDI-1.0.3291 (the user: "Turn it on", outbound fetches from code forges):
+# STRUCT_ANALYZER_INTAKE_ROOT, the snapshot intake's own folder (mirrors, blobs, trees; it shares the result cache)
+# and STRUCT_ANALYZER_INTAKE_FORGES, the allowed forge hosts (https only). Both folders on DB-Infra build-caches,
+# never the main disk; SAS's own data folders sit outside ALLOWED_ROOTS by design. No credential here: a private
+# repo's token comes per request. The test-only intake settings (EGRESS_EXCEPTIONS, ALLOW_HTTP) stay unset.
+spawn = "cd ${POC_ROOT}/struct-analyzer-service && STRUCT_ANALYZER_ALLOWED_ROOTS=\"/Volumes/TDS-Primary-SSD/Code Reference Engine [CRE]:${POC_ROOT}\" STRUCT_ANALYZER_RESULT_CACHE_ROOT=/Volumes/TDS-Database-Infrastructure/build-caches/sas-result-cache STRUCT_ANALYZER_INTAKE_ROOT=/Volumes/TDS-Database-Infrastructure/build-caches/sas-intake STRUCT_ANALYZER_INTAKE_FORGES=github.com STRUCT_ANALYZER_PORT=:8088 exec ./struct-analyzer serve"
 
 # validation-service: rewritten from Python to Rust/axum. Binary reads PORT
 # env (defaults to 8090 — PORT=8091 is required).
