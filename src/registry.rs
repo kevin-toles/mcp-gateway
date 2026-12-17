@@ -135,6 +135,7 @@ impl ServiceEntry {
         if self.tier == ActivationTier::Cold {
             self.self_reports = false;
             self.metrics_work_seen = None;
+            self.warming_since = None;
         }
     }
 }
@@ -277,6 +278,20 @@ impl ServiceRegistry {
                     break;
                 }
             }
+        }
+    }
+
+    /// ETDI-1.0.3270: the shim is spawning the service for a request; it warms up until its readiness check passes.
+    pub fn mark_warming(&self, name: &str) {
+        if let Some(entry) = self.entries.write().unwrap().get_mut(name) {
+            entry.warming_since = Some(Instant::now());
+        }
+    }
+
+    /// ETDI-1.0.3270: the warm-up is over (ready, the spawn failed outright, or its window ran out).
+    pub fn clear_warming(&self, name: &str) {
+        if let Some(entry) = self.entries.write().unwrap().get_mut(name) {
+            entry.warming_since = None;
         }
     }
 

@@ -160,6 +160,8 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
             // ETDI-1.0.3259 (AC-ETDI-1.0.486): a failing service with a request open is held whether or not it
             // self-reports — its reports cannot be relied on while it fails — within the health monitor's own window.
             let held = held || failing_request_hold(&entry).await;
+            // ETDI-1.0.3270 (AC-ETDI-1.0.486): a service spawned for a request is not demoted while it warms up.
+            let held = held || warming_hold(&registry, &entry).await;
             // a finish just restarted the clock
             let entry = registry.get(&entry.name).unwrap_or(entry);
 
@@ -333,6 +335,34 @@ async fn request_in_flight(registry: &ServiceRegistry, entry: &crate::registry::
 /// and clears `health_grace_since`; past the grace both paths act as before.
 async fn failing_request_hold(entry: &crate::registry::ServiceEntry) -> bool {
     entry.failure_count > 0 && within_health_grace(entry) && crate::spawn::has_inbound_connections(entry.port).await
+}
+
+/// ETDI-1.0.3270 (AC-ETDI-1.0.486; 2026-12-17 00:58:51Z COS stop): a service the shim spawned for a request
+/// (`warming_since`) that answers its health check but not yet its readiness check is warming up; the idle monitor
+/// does not demote or stop it until it is ready or `BOOT_HEALTH_TIMEOUT_SECS` from the spawn have passed (the fixed
+/// 30 s spawn wait can end before a model-heavy service finishes warming). Ready, or past the window: the mark is
+/// cleared and the service is treated as before. A service without a separate `ready_path` is never held.
+async fn warming_hold(registry: &ServiceRegistry, entry: &crate::registry::ServiceEntry) -> bool {
+    let Some(since) = entry.warming_since else { return false };
+    if since.elapsed().as_secs() >= BOOT_HEALTH_TIMEOUT_SECS || entry.ready_path.is_none() {
+        registry.clear_warming(&entry.name);
+        return false;
+    }
+    if answers_health(&readiness_url(entry)).await {
+        registry.clear_warming(&entry.name);
+        return false;
+    }
+    let port = if entry.health_port > 0 { entry.health_port } else { entry.port };
+    if !answers_health(&format!("http://127.0.0.1:{port}{}", entry.health_path)).await {
+        return false;
+    }
+    tracing::info!(
+        service = %entry.name,
+        warming_secs = since.elapsed().as_secs(),
+        window_secs = BOOT_HEALTH_TIMEOUT_SECS,
+        "warming up after its spawn (health ok, not yet ready) — not demoted or stopped"
+    );
+    true
 }
 
 fn within_health_grace(entry: &crate::registry::ServiceEntry) -> bool {

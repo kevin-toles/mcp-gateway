@@ -139,7 +139,19 @@ pub async fn spawn_service_and_promote(
     registry: &Arc<ServiceRegistry>,
 ) -> Result<u32, SpawnError> {
     // spawn_service_inner already polls ready_path (else health_path) until 200 — no second poll needed.
-    let pid = spawn_service_inner(entry, deployment_mode).await?;
+    // ETDI-1.0.3270 (AC-ETDI-1.0.486): the service warms up from here; a spawn wait that times out leaves the process
+    // running and still warming (the idle monitor holds it, see lifecycle::warming_hold); any other failure ends it.
+    registry.mark_warming(&entry.name);
+    let pid = match spawn_service_inner(entry, deployment_mode).await {
+        Ok(pid) => pid,
+        Err(e) => {
+            if !matches!(e, SpawnError::HealthTimeout { .. }) {
+                registry.clear_warming(&entry.name);
+            }
+            return Err(e);
+        }
+    };
+    registry.clear_warming(&entry.name);
 
     registry.apply_event(&entry.name, TierEvent::SpawnSucceeded);
     registry.record_request(&entry.name);
