@@ -555,6 +555,7 @@ mod status_tests {
             self_reports: false,
             activity_metrics_path: None,
             metrics_work_seen: None,
+            warming_since: None,
         }
     }
 

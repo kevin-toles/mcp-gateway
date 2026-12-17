@@ -113,6 +113,9 @@ pub struct ServiceEntry {
     pub activity_metrics_path: Option<String>,
     /// The work counter seen on the previous read (None = no read yet; cleared when the service goes Cold).
     pub metrics_work_seen: Option<f64>,
+    /// ETDI-1.0.3269/.3270 (AC-ETDI-1.0.486): when the shim spawned the service for a request and it has not yet
+    /// answered its readiness check (None = not warming up).
+    pub warming_since: Option<Instant>,
 }
 
 impl ServiceEntry {
@@ -510,6 +513,7 @@ mod tests {
             self_reports: false,
             activity_metrics_path: None,
             metrics_work_seen: None,
+            warming_since: None,
         }
     }
 

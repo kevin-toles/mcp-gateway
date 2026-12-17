@@ -58,6 +58,7 @@ fn make_entry(name: &str, port: u16, tier: ActivationTier) -> ServiceEntry {
         self_reports: false,
         activity_metrics_path: None,
         metrics_work_seen: None,
+        warming_since: None,
     }
 }
 

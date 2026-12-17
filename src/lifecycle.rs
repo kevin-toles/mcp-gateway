@@ -1018,6 +1018,7 @@ mod tests {
             self_reports: false,
             activity_metrics_path: None,
             metrics_work_seen: None,
+            warming_since: None,
         }
     }
 
@@ -3462,6 +3463,87 @@ llamacpp:requests_processing 0\n";
         let _ = child.kill().await;
 
         assert_eq!(registry.get("demote-svc").unwrap().tier, ActivationTier::Warm);
+    }
+
+    // ── ETDI-1.0.3269 RED (AC-ETDI-1.0.486; ETDI v1.125): a service spawned for a request that answers /health 200
+    // while its /ready still answers 503 is warming up; the idle path must not demote or stop it, even with
+    // warm_idle_secs 0, until it is ready or its warm-up window (BOOT_HEALTH_TIMEOUT_SECS from the spawn) runs out.
+    // 2026-12-17 00:58:51Z: the shim respawned COS at 00:57:51Z; the 30 s spawn wait reported "respawn failed" at
+    // 00:58:22Z while COS was still in its 15 s profile warm-up (/ready 503, /health 200), and the idle monitor took it
+    // Warm→Cold (idle 28 s, timeout 0) and stopped it.
+
+    /// /ready answers 503, /health answers 200: a service still warming up.
+    async fn spawn_warming_service() -> (u16, tokio::process::Child) {
+        let port = free_port().await;
+        let script = format!(
+            "import http.server\n\
+             class H(http.server.BaseHTTPRequestHandler):\n\
+             \x20   def do_GET(self):\n\
+             \x20       self.send_response(200 if self.path == '/health' else 503); self.end_headers()\n\
+             \x20   def log_message(self,*a): pass\n\
+             http.server.ThreadingHTTPServer(('127.0.0.1',{port}),H).serve_forever()\n"
+        );
+        let child = tokio::process::Command::new("python3")
+            .args(["-c", &script])
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn python server");
+        for _ in 0..50 {
+            if answers_health(&format!("http://127.0.0.1:{port}/health")).await { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        (port, child)
+    }
+
+    fn warming_cos_entry(port: u16, warming_secs: Option<u64>) -> ServiceEntry {
+        let mut entry = make_entry("code-orchestrator", port, ActivationTier::Warm);
+        entry.hot_idle_timeout_secs = 600;
+        entry.warm_idle_timeout_secs = 0;
+        entry.health_path = "/health".to_string();
+        entry.ready_path = Some("/ready".to_string());
+        entry.last_request = Some(Instant::now() - Duration::from_secs(28));
+        entry.warming_since = warming_secs.and_then(|s| Instant::now().checked_sub(Duration::from_secs(s)));
+        entry
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_3269_a_service_warming_up_after_its_spawn_is_not_stopped_0058() {
+        let (port, mut server) = spawn_warming_service().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        registry.register(warming_cos_entry(port, Some(59)));   // spawned 00:57:51Z, checked 00:58:51Z
+
+        run_one_idle_pass(&registry).await;
+        let _ = server.kill().await;
+
+        let svc = registry.get("code-orchestrator").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Warm, "stopped while warming up after its spawn (00:58:51Z)");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_3269_past_the_warm_up_window_the_idle_path_acts() {
+        let (port, mut server) = spawn_warming_service().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        registry.register(warming_cos_entry(port, Some(BOOT_HEALTH_TIMEOUT_SECS + 10)));
+
+        run_one_idle_pass(&registry).await;
+        let _ = server.kill().await;
+
+        assert_eq!(registry.get("code-orchestrator").unwrap().tier, ActivationTier::Cold);
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_3269_a_service_not_spawned_for_a_request_is_not_held() {
+        let (port, mut server) = spawn_warming_service().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        registry.register(warming_cos_entry(port, None));
+
+        run_one_idle_pass(&registry).await;
+        let _ = server.kill().await;
+
+        assert_eq!(registry.get("code-orchestrator").unwrap().tier, ActivationTier::Cold);
     }
 
 }

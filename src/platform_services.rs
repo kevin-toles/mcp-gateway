@@ -81,6 +81,7 @@ pub fn seed_platform_services(registry: &ServiceRegistry) {
             self_reports: false,
             activity_metrics_path: svc.activity_metrics_path.clone(),
             metrics_work_seen: None,
+            warming_since: None,
         });
     }
 }
