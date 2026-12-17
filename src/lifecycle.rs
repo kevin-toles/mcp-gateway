@@ -157,6 +157,9 @@ pub async fn shim_idle_monitor(registry: Arc<ServiceRegistry>) {
             let held = !entry.self_reports
                 && entry.last_request.is_some()
                 && request_in_flight(&registry, &entry).await;
+            // ETDI-1.0.3259 (AC-ETDI-1.0.486): a failing service with a request open is held whether or not it
+            // self-reports — its reports cannot be relied on while it fails — within the health monitor's own window.
+            let held = held || failing_request_hold(&entry).await;
             // a finish just restarted the clock
             let entry = registry.get(&entry.name).unwrap_or(entry);
 
@@ -321,6 +324,19 @@ async fn request_in_flight(registry: &ServiceRegistry, entry: &crate::registry::
         "request in flight — service not demoted or stopped"
     );
     true
+}
+
+/// ETDI-1.0.3259 (AC-ETDI-1.0.486; 2026-12-17 COS stops at 00:58:51Z and 01:08:51Z): the open-request hold the
+/// health monitor sees, for the idle path and every demotion. True when the service is failing health
+/// (`failure_count > 0`), a request is open on its port, and the health grace has not run out
+/// (`health_grace_since` unset, or younger than `health_kill_grace_secs`). Read-only: the health path alone starts
+/// and clears `health_grace_since`; past the grace both paths act as before.
+async fn failing_request_hold(entry: &crate::registry::ServiceEntry) -> bool {
+    entry.failure_count > 0 && within_health_grace(entry) && crate::spawn::has_inbound_connections(entry.port).await
+}
+
+fn within_health_grace(entry: &crate::registry::ServiceEntry) -> bool {
+    entry.health_grace_since.is_none_or(|since| since.elapsed().as_secs() < entry.health_kill_grace_secs)
 }
 
 /// Health path counterpart of [`request_in_flight`] (DEV-MCP-023; design:
@@ -728,7 +744,10 @@ pub(crate) async fn health_failure_pass(
             continue;
         }
 
-        registry.update_health(&entry.name, HealthState::Unreachable);
+        // ETDI-1.0.3259: a failing pass with a request open (within the health grace) counts the failure without
+        // the Hot→Warm demotion, so the service keeps its tier between activity reports.
+        let request_held = within_health_grace(&entry) && crate::spawn::has_inbound_connections(entry.port).await;
+        registry.update_health_holding(&entry.name, HealthState::Unreachable, request_held);
         failed_this_cycle.push(entry.name.clone());
 
         // Re-fetch to get updated failure_count after the update_health call.

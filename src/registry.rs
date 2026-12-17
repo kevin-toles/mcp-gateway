@@ -361,6 +361,13 @@ impl ServiceRegistry {
     }
 
     pub fn update_health(&self, name: &str, state: HealthState) {
+        self.update_health_holding(name, state, false);
+    }
+
+    /// [`Self::update_health`], where `request_held` = a failing pass saw a request open within the health grace
+    /// (ETDI-1.0.3259, AC-ETDI-1.0.486): the failure is counted, but the Hot→Warm threshold demotion is skipped, so
+    /// the service keeps its tier between activity reports.
+    pub fn update_health_holding(&self, name: &str, state: HealthState, request_held: bool) {
         // Record last_request when healthy so idle timers measure from
         // the most recent health-check success, not from registration.
         if matches!(state, HealthState::Healthy) {
@@ -384,6 +391,7 @@ impl ServiceRegistry {
                     entry.failure_count += 1;
                     if entry.failure_count >= FAILURE_DEMOTION_THRESHOLD
                         && entry.tier == ActivationTier::Hot
+                        && !request_held
                     {
                         // Same table row as apply_event(HealthDegraded);
                         // applied inline because we already hold the lock.
