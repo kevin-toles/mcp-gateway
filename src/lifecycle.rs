@@ -3328,4 +3328,121 @@ llamacpp:requests_processing 0\n";
         assert_eq!(readiness_url(&entry), "http://127.0.0.1:9100/ready");
     }
 
+    // ── ETDI-1.0.3258 RED (AC-ETDI-1.0.486 reopened; .1991/.1992): the idle path and every demotion honour the
+    // open-request hold the health monitor already sees, and a service keeps its manifest tier between activity
+    // reports. 2026-12-17 (pilot100, /tmp/mcp-shim-launchd.log): COS (self-reporting, hot_idle_secs 600,
+    // warm_idle_secs 0) failed health while serving extract-book; each failing pass demoted it Hot→Warm inline
+    // (update_health), its next activity report promoted it back, and the idle monitor — which drops the lsof rule
+    // for a self-reporter — took Warm→Cold (timeout 0) and stopped it while the health monitor was deferring its stop
+    // for the open request: 00:58:51Z (idle 28 s, after a failed respawn) and 01:08:51Z (idle 13 s, deferred 89 of
+    // 120 s).
+
+    fn cos_like_entry(port: u16, tier: ActivationTier, idle_secs: u64) -> ServiceEntry {
+        let mut entry = make_entry("code-orchestrator", port, tier);
+        entry.hot_idle_timeout_secs = 600;   // services.toml hot_idle_secs
+        entry.warm_idle_timeout_secs = 0;    // services.toml warm_idle_secs
+        entry.max_request_secs = 600;
+        entry.self_reports = true;           // platform-lifecycle-client activity middleware
+        entry.last_request = Some(Instant::now() - Duration::from_secs(idle_secs));
+        entry.health_kill_grace_secs = DEFAULT_HEALTH_KILL_GRACE_SECS;
+        entry
+    }
+
+    // 01:08:51Z: Warm, last report 13 s ago, failing health, the health monitor 89 s into its 120 s grace for the open
+    // request → the idle monitor must not take it Cold.
+    #[tokio::test]
+    async fn test_3258_idle_path_honours_the_health_grace_hold_0108() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = cos_like_entry(port, ActivationTier::Warm, 13);
+        entry.failure_count = crate::registry::FAILURE_DEMOTION_THRESHOLD + 3;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(120));
+        entry.health_grace_since = Instant::now().checked_sub(Duration::from_secs(89));
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("code-orchestrator").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Warm, "stopped mid-request while the health monitor held it (01:08:51Z)");
+    }
+
+    // 00:58:51Z: Warm after a failed respawn, last report 28 s ago, failing (6 failures), a request open, the health
+    // grace not yet started → still held: the open request on a failing service is the same hold.
+    #[tokio::test]
+    async fn test_3258_idle_path_holds_a_failing_service_with_an_open_request_0058() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = cos_like_entry(port, ActivationTier::Warm, 28);
+        entry.failure_count = 6;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(90));
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        let svc = registry.get("code-orchestrator").unwrap();
+        assert_eq!(svc.tier, ActivationTier::Warm, "stopped mid-request after the failed respawn (00:58:51Z)");
+    }
+
+    // The hold is bounded by the same window the health monitor uses: past health_kill_grace_secs the idle path acts.
+    #[tokio::test]
+    async fn test_3258_past_the_health_grace_the_idle_path_acts() {
+        let (port, _listener, _conn, mut client) = hold_open_connection().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = cos_like_entry(port, ActivationTier::Warm, 13);
+        entry.failure_count = crate::registry::FAILURE_DEMOTION_THRESHOLD + 3;
+        entry.health_grace_since =
+            Instant::now().checked_sub(Duration::from_secs(DEFAULT_HEALTH_KILL_GRACE_SECS + 30));
+        registry.register(entry);
+
+        run_one_idle_pass(&registry).await;
+        let _ = client.kill().await;
+
+        assert_eq!(registry.get("code-orchestrator").unwrap().tier, ActivationTier::Cold);
+    }
+
+    // Between activity reports the service keeps its tier: a failing pass that crosses the demotion threshold while
+    // a request is open (the health monitor's hold) must not demote it Hot→Warm.
+    #[tokio::test]
+    #[serial]
+    async fn test_3258_a_failing_pass_with_an_open_request_keeps_the_tier() {
+        let (port, mut server, mut client) = spawn_busy_unhealthy_service().await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = native_entry("code-orchestrator", port, "true".to_string());
+        entry.tier = ActivationTier::Hot;
+        entry.self_reports = true;
+        entry.last_request = Some(Instant::now() - Duration::from_secs(20));
+        entry.failure_count = crate::registry::FAILURE_DEMOTION_THRESHOLD - 1;          // this pass crosses the threshold
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(60));
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let _ = client.kill().await;
+        let _ = server.kill().await;
+
+        let svc = registry.get("code-orchestrator").unwrap();
+        assert!(svc.failure_count >= crate::registry::FAILURE_DEMOTION_THRESHOLD, "the failure is still counted");
+        assert_eq!(svc.tier, ActivationTier::Hot, "demoted Hot→Warm between activity reports with a request open");
+    }
+
+    // Without an open request the threshold demotion is unchanged.
+    #[tokio::test]
+    #[serial]
+    async fn test_3258_a_failing_pass_without_an_open_request_still_demotes() {
+        let (port, mut child) = spawn_listener().await; // bound, never answers HTTP, nobody connected
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = native_entry("demote-svc", port, "true".to_string());
+        entry.tier = ActivationTier::Hot;
+        entry.last_request = Some(Instant::now());
+        entry.failure_count = crate::registry::FAILURE_DEMOTION_THRESHOLD - 1;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(5));
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let _ = child.kill().await;
+
+        assert_eq!(registry.get("demote-svc").unwrap().tier, ActivationTier::Warm);
+    }
+
 }
