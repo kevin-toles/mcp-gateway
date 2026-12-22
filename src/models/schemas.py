@@ -1401,6 +1401,17 @@ class SACallGraphInput(_SnapshotOrPath):
     reference_paths: list[str] = Field(default_factory=list)
     # The page's opaque cursor for the next page of the same request (§9 OQ#149, AC-ETDI-1.0.779); "" asks for page 1.
     cursor: str = Field(default="")
+    # The job handle's id, to poll a build too large to answer inline (§9 OQ#149 v1.221, AC-ETDI-1.0.782); "" = no poll.
+    job_id: str = Field(default="")
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        """A poll names its job only (the build's source went with the first request); any other request names one
+        source, as every SA tool does."""
+        if self.job_id:
+            return self
+        _refuse_snapshot_with_path(self.source_snapshot, *(getattr(self, f) for f in self._path_fields))
+        return self
 
 
 class SAExtractArchitectureInput(_SnapshotOrPath):

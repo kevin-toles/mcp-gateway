@@ -72,7 +72,9 @@ def create_call_graph_handler(
     Pages only (§9 OQ#149, v1.213/v1.214, AC-ETDI-1.0.779): SAS answers page 1 (with its summary); the next page is the
     same request plus the page's opaque ``cursor``. The page (links, nodes, cursor, has_more, page, page_count, summary
     …) and SAS's typed refusals (cursor_query_mismatch, bad_cursor, answer_changed, answer_expired) pass through
-    unchanged. ``page_mode`` (the whole answer) is for SAS's internal callers and is never sent."""
+    unchanged. ``page_mode`` (the whole answer) is for SAS's internal callers and is never sent. A request over 2,000
+    source files answers with a job handle (202: job_id, state, progress, expected_wait_s, expected_wait_basis), passed
+    through unchanged; ``job_id`` polls it (§9 OQ#149 v1.221, AC-ETDI-1.0.782)."""
 
     async def handler(
         source_paths: list[str] | None = None,
@@ -82,7 +84,15 @@ def create_call_graph_handler(
         reference_paths: list[str] | None = None,
         source_snapshot: dict | None = None,
         cursor: str = "",
+        job_id: str = "",
     ) -> dict:
+        if job_id:
+            # A poll of a build too large to answer inline (§9 OQ#149 v1.221, AC-ETDI-1.0.782): the same route with
+            # {job_id} only; the reply (queued / running handle, done with page 1, failed with a typed reason) or the
+            # typed job_not_found / job_table_full refusal passes through unchanged. Page 2 on is the original request
+            # plus the page's cursor.
+            result = await dispatcher.dispatch(tool_name, {"job_id": job_id})
+            return sanitizer.sanitize(result.body)
         _refuse_snapshot_with_path(source_snapshot, source_paths)
         payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_paths": source_paths}
         payload["include_external"] = include_external
