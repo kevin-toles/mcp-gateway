@@ -69,6 +69,9 @@ _SECONDARY_TAG_KEPT: tuple[str, ...] = ("domain", "subdomain", "kf")
 # exact one-sided 95 percent lower bound, top-3 rate, held-out count plus the known misfiles, as USS-RS serves them on a
 # chapter hit's payload (.3330/.3331). The anchor set's name is method and never crosses. Absent stays absent.
 _ROUTING_ACCURACY_KEPT: tuple[str, ...] = ("top1", "top1_lower", "top3", "heldout_n", "known_misfiles")
+# A known misfile entry's external part (BEH-11.11 step 3, f-5 v1.215 .3348/.3349): the subject area, the subjects its
+# books are expected under plus since when; its `books` are book titles and never cross (the Admin path keeps them).
+_MISFILE_KEPT: tuple[str, ...] = ("subject_area", "expected_subjects", "since")
 
 # The keys a hybrid result may carry (AC-ETDI-1.0.520, BEH-11.11 step 8, v0.419): its id, content type, the step 3
 # kept content plus secondary_tags without their score — what is left after step 3's removals (book title, author,
@@ -214,7 +217,11 @@ def _item(result: dict, collection: str = "") -> dict:
     accuracy = next((s["routing_accuracy"] for s in sources
                      if isinstance(s, dict) and isinstance(s.get("routing_accuracy"), dict)), None)
     if accuracy is not None:
-        item["routing_accuracy"] = {k: accuracy[k] for k in _ROUTING_ACCURACY_KEPT if k in accuracy}
+        kept = {k: accuracy[k] for k in _ROUTING_ACCURACY_KEPT if k in accuracy}
+        if isinstance(kept.get("known_misfiles"), list):
+            kept["known_misfiles"] = [{k: m[k] for k in _MISFILE_KEPT if k in m}
+                                      for m in kept["known_misfiles"] if isinstance(m, dict)]
+        item["routing_accuracy"] = kept
     return item
 
 

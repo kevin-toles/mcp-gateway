@@ -31,6 +31,11 @@ ROUTING_ACCURACY = {
 }
 
 
+# The projected (external) value: each known misfile without its book titles (BEH-11.11 step 3, .3348/.3349).
+PROJECTED = {**ROUTING_ACCURACY, "known_misfiles": [{k: v for k, v in m.items() if k != "books"}
+                                                    for m in ROUTING_ACCURACY["known_misfiles"]]}
+
+
 def _hybrid_body() -> dict:
     body = copy.deepcopy(FIXTURE["hybrid"])
     body["results"][0]["payload"]["routing_accuracy"] = copy.deepcopy(ROUTING_ACCURACY)
@@ -44,7 +49,7 @@ def test_a_projected_chapter_hit_keeps_routing_accuracy_unchanged():
     hit_id = body["results"][0]["id"]
     out = {r["id"]: r for r in project(body, collection="chapters")["results"]}
     got = out[hit_id].get("routing_accuracy")
-    assert got == ROUTING_ACCURACY, f"routing_accuracy dropped or changed: {got!r}"
+    assert got == PROJECTED, f"routing_accuracy dropped or changed: {got!r}"
 
 
 def test_routing_accuracy_is_an_allowed_hybrid_key():
@@ -69,7 +74,7 @@ def test_anchor_set_never_crosses_the_projection():
     body["results"][0]["payload"]["routing_accuracy"]["anchor_set"] = "curated"
     hit_id = body["results"][0]["id"]
     got = {r["id"]: r for r in project(body, collection="chapters")["results"]}[hit_id].get("routing_accuracy")
-    assert got == ROUTING_ACCURACY, f"projection passed the anchor set or dropped the field: {got!r}"
+    assert got == PROJECTED, f"projection passed the anchor set or dropped the field: {got!r}"
 
 
 @pytest.mark.asyncio
