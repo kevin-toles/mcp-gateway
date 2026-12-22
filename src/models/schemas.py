@@ -1399,6 +1399,8 @@ class SACallGraphInput(_SnapshotOrPath):
     repo_id: str = Field(default="")
     # Dependency sources read for what their macros inject, never graphed.
     reference_paths: list[str] = Field(default_factory=list)
+    # The page's opaque cursor for the next page of the same request (§9 OQ#149, AC-ETDI-1.0.779); "" asks for page 1.
+    cursor: str = Field(default="")
 
 
 class SAExtractArchitectureInput(_SnapshotOrPath):

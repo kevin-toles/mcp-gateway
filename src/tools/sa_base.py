@@ -66,7 +66,13 @@ def create_call_graph_handler(
     dispatcher: ToolDispatcher,
     sanitizer: OutputSanitizer,
 ):
-    """Factory for sa_build_call_graph — source_paths[] + include_external + min_confidence + repo_id + reference_paths[]."""
+    """Factory for sa_build_call_graph — source_paths[] + include_external + min_confidence + repo_id + reference_paths[]
+    + cursor.
+
+    Pages only (§9 OQ#149, v1.213/v1.214, AC-ETDI-1.0.779): SAS answers page 1 (with its summary); the next page is the
+    same request plus the page's opaque ``cursor``. The page (links, nodes, cursor, has_more, page, page_count, summary
+    …) and SAS's typed refusals (cursor_query_mismatch, bad_cursor, answer_changed, answer_expired) pass through
+    unchanged. ``page_mode`` (the whole answer) is for SAS's internal callers and is never sent."""
 
     async def handler(
         source_paths: list[str] | None = None,
@@ -75,6 +81,7 @@ def create_call_graph_handler(
         repo_id: str = "",
         reference_paths: list[str] | None = None,
         source_snapshot: dict | None = None,
+        cursor: str = "",
     ) -> dict:
         _refuse_snapshot_with_path(source_snapshot, source_paths)
         payload: dict = {"source_snapshot": source_snapshot} if source_snapshot else {"source_paths": source_paths}
@@ -85,6 +92,8 @@ def create_call_graph_handler(
             payload["repo_id"] = repo_id
         if reference_paths:
             payload["reference_paths"] = reference_paths
+        if cursor:
+            payload["cursor"] = cursor
         result = await dispatcher.dispatch(tool_name, payload)
         return sanitizer.sanitize(result.body)
 
