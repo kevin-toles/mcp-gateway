@@ -104,7 +104,7 @@ wait_for_services() {
 #
 # Group 0 (launchd KeepAlive): shim, mcp-gateway, llm-gateway, unified-search-rs
 STARTUP_GROUPS=(
-  "validation-service struct-analyzer amve"                      # light Rust/Go/Python
+  "validation-service struct-analyzer"                           # light Rust/Go
   "ai-agents audit-service context-management-service"           # medium Python
   "code-orchestrator"                                            # model-heavy, alone
   "inference-service-cpp"                                        # model-heavy, alone

@@ -167,8 +167,14 @@ def test_hwc_00_manifest_exists_and_parses():
     """The service manifest must exist — everything derives from it."""
     assert MANIFEST_PATH.is_file(), f"MANIFEST MISSING: {MANIFEST_PATH}"
     services = _load_manifest()
-    # 11 since M5: Python unified-search-service retired (no H/W/C entry).
-    assert len(services) >= 11, f"manifest has only {len(services)} services"
+    # Compared by name, not count, so a failure says which service is missing or
+    # has no coverage here. Aliases count: semantic-search is unified-search-rs.
+    expected = set(KEEPALIVE_SERVICES) | set(ONDEMAND_SERVICES)
+    known = {name: {name, *svc.get("aliases", [])} for name, svc in services.items()}
+    missing = expected - set().union(*known.values())
+    untested = sorted(name for name, names in known.items() if not names & expected)
+    assert not missing, f"services missing from the manifest: {sorted(missing)}"
+    assert not untested, f"manifest services this suite does not cover: {untested}"
     print(f"  ✓ Manifest OK: {len(services)} services")
 
 
