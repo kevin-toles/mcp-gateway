@@ -106,7 +106,7 @@ def test_the_input_schema_takes_cursor_but_no_page_mode():
 async def test_each_typed_refusal_reaches_the_caller_named(status, code):
     from fastmcp.exceptions import ToolError
 
-    body = {"error": {"code": code, "message": f"{code} for this cursor"}}
+    body = {"code": code, "error": f"{code} for this cursor"}   # SAS's typed refusal body: code plus error
     handler = _handler(lambda request: httpx.Response(status, json=copy.deepcopy(body)))
     assert "cursor" in inspect.signature(handler).parameters, "the tool takes no cursor"
     try:

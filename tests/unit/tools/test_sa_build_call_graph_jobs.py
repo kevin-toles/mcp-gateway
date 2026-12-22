@@ -100,7 +100,9 @@ async def test_a_request_without_job_id_sends_none():
 async def test_each_typed_job_refusal_reaches_the_caller_named(status, code):
     from fastmcp.exceptions import ToolError
 
-    handler = _handler(lambda request: httpx.Response(status, json={"code": code, "message": code}))
+    body = {"job_not_found": {"code": "job_not_found", "error": "no such call-graph job"},
+            "job_table_full": {"code": "job_table_full", "error": "call-graph job table full"}}[code]
+    handler = _handler(lambda request: httpx.Response(status, json=copy.deepcopy(body)))
     assert "job_id" in inspect.signature(handler).parameters, "the tool takes no job_id"
     try:
         result = await handler(job_id=JOB)
