@@ -65,6 +65,10 @@ _KEPT: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 # The parts of a secondary tag that say what a result is (step 8: not its score).
 _SECONDARY_TAG_KEPT: tuple[str, ...] = ("domain", "subdomain", "kf")
+# A chapter classification's measured routing accuracy (AC-ETDI-1.0.778, §9 OQ#155 v1.213): first-place rate, its
+# exact one-sided 95 percent lower bound, top-3 rate, held-out count plus the known misfiles, as USS-RS serves them on a
+# chapter hit's payload (.3330/.3331). The anchor set's name is method and never crosses. Absent stays absent.
+_ROUTING_ACCURACY_KEPT: tuple[str, ...] = ("top1", "top1_lower", "top3", "heldout_n", "known_misfiles")
 
 # The keys a hybrid result may carry (AC-ETDI-1.0.520, BEH-11.11 step 8, v0.419): its id, content type, the step 3
 # kept content plus secondary_tags without their score — what is left after step 3's removals (book title, author,
@@ -72,12 +76,13 @@ _SECONDARY_TAG_KEPT: tuple[str, ...] = ("domain", "subdomain", "kf")
 # names) and §9 OQ#95's hidden fields (score, vector_score, graph_score, tier_boost_applied, term_match_count,
 # focus_score, domain_filter_adjustment, similar_chapters_boost, subject_match, expansion_terms). Every hybrid item is
 # filtered through it, so a field outside it never passes, even one a later edit of _item lets through.
-HYBRID_VISIBLE_KEYS: frozenset[str] = frozenset({"id", "type", "secondary_tags"} | {k for k, _ in _KEPT})
+HYBRID_VISIBLE_KEYS: frozenset[str] = frozenset({"id", "type", "secondary_tags", "routing_accuracy"} | {k for k, _ in _KEPT})
 
 # Every key an external response may carry (the leak tests assert nothing outside it).
 ALLOWED_KEYS: frozenset[str] = frozenset(
     {"results", "suggested_searches", "suggested_searches_heading", "id", "type", "depth", "concept", "error",
-     "secondary_tags", "execution_status", "retrieval_outcome", "shelf"} | {k for k, _ in _KEPT} | set(_SECONDARY_TAG_KEPT)
+     "secondary_tags", "execution_status", "retrieval_outcome", "shelf", "routing_accuracy"} | {k for k, _ in _KEPT}
+    | set(_SECONDARY_TAG_KEPT) | set(_ROUTING_ACCURACY_KEPT)
 )
 
 
@@ -206,6 +211,10 @@ def _item(result: dict, collection: str = "") -> dict:
     tags = next((s["secondary_tags"] for s in sources if isinstance(s, dict) and isinstance(s.get("secondary_tags"), list)), None)
     if tags:
         item["secondary_tags"] = [{k: t[k] for k in _SECONDARY_TAG_KEPT if k in t} for t in tags if isinstance(t, dict)]
+    accuracy = next((s["routing_accuracy"] for s in sources
+                     if isinstance(s, dict) and isinstance(s.get("routing_accuracy"), dict)), None)
+    if accuracy is not None:
+        item["routing_accuracy"] = {k: accuracy[k] for k in _ROUTING_ACCURACY_KEPT if k in accuracy}
     return item
 
 
