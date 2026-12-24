@@ -106,6 +106,21 @@ def _extract_book(
     return resp.json()
 
 
+def _confirm_labels(client: httpx.Client, co_url: str, metadata_path: str) -> str:
+    """Dispatch COS's per-book label-confirm job for one extracted book (ETDI .2779, AC-ETDI-1.0.469); no inline retry:
+    an unconfirmed book is listed in GET /api/v1/workflows/confirm-labels/queue."""
+    try:
+        resp = client.post(
+            f"{co_url}/api/v1/workflows/confirm-labels",
+            json={"metadata_path": metadata_path},
+            timeout=CO_REQUEST_TIMEOUT,
+        )
+        resp.raise_for_status()
+        return str(resp.json().get("status", "unknown"))
+    except Exception as e:  # the extract succeeded; a failed confirm leaves the book's tags unset, reported here
+        return f"confirm failed: {str(e)[:80]}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Batch metadata extraction via code-orchestrator")
     parser.add_argument("--input-dir", required=True)
@@ -136,7 +151,8 @@ def main() -> None:
     _health_check(args.co_url)
 
     # Discover books
-    pattern = os.path.join(args.input_dir, args.file_pattern)
+    # the input dir is literal (a '[CLEANED]' dir is not a character class, AC-.688 class); --file-pattern stays a glob
+    pattern = os.path.join(glob.escape(args.input_dir), args.file_pattern)
     all_files = sorted(glob.glob(pattern, recursive=True))
     if not all_files:
         _log(yellow(f"⚠️  No files matching: {pattern}"))
@@ -193,6 +209,7 @@ def main() -> None:
                     )
                 )
                 _log(f"   📄  {out_path}")
+                _log(f"   🏷️  Labels: {_confirm_labels(client, args.co_url, out_path)}")
                 succeeded += 1
 
             except Exception as e:
