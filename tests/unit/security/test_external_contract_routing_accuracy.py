@@ -87,7 +87,7 @@ async def test_the_admin_search_tools_return_routing_accuracy_unchanged(tool):
     from src.security.output_sanitizer import OutputSanitizer
     from src.tool_dispatcher import ToolDispatcher
 
-    body = _hybrid_body()
+    body = {**_hybrid_body(), "execution_status": "complete", "retrieval_outcome": "results"}  # AC-ETDI-1.0.495: as USS-RS sends it
 
     def answer(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=body)

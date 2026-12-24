@@ -62,7 +62,7 @@ class TestOmittingTierParameters:
 
         async def mock_transport(request: httpx.Request) -> httpx.Response:
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "alpha": 0.7, "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher, sanitizer)
@@ -83,7 +83,7 @@ class TestOmittingTierParameters:
 
         async def mock_transport(request: httpx.Request) -> httpx.Response:
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "alpha": 0.7, "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher, sanitizer)
@@ -103,7 +103,7 @@ class TestOmittingTierParameters:
 
         async def mock_transport(request: httpx.Request) -> httpx.Response:
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "alpha": 0.7, "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher, sanitizer)
@@ -128,7 +128,7 @@ class TestOmittingTierParameters:
 def _capturing(dispatcher: ToolDispatcher, captured: dict) -> None:
     async def mock_transport(request: httpx.Request) -> httpx.Response:
         captured.update(json.loads(request.content))
-        return httpx.Response(200, json={"results": [], "total": 0, "alpha": 0.7, "latency_ms": 1.0})
+        return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "alpha": 0.7, "latency_ms": 1.0})
 
     dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
 

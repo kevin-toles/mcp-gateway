@@ -122,7 +122,7 @@ tools:
 def _make_dispatch_result(body=None, status_code=200, elapsed_ms=42.0):
     return DispatchResult(
         status_code=status_code,
-        body=body or {"results": [{"text": "hello"}]},
+        body=body or {"results": [{"text": "hello"}], "execution_status": "complete", "retrieval_outcome": "results"},
         headers={"content-type": "application/json"},
         elapsed_ms=elapsed_ms,
     )

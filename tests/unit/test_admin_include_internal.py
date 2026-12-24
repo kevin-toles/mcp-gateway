@@ -25,6 +25,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = json.loads((ROOT / "tests" / "fixtures" / "uss_responses_oq95.json").read_text())
+# AC-ETDI-1.0.495 (v0.366; strict since ETDI-1.0.2119): a USS-RS search body carries the two status words; the oq95
+# recording predates them (USS-RS .2108/.2109).
+FIXTURE["hybrid"] = {**FIXTURE["hybrid"], "execution_status": "complete", "retrieval_outcome": "results"}
+FIXTURE["ring"] = {**FIXTURE["ring"], "execution_status": "complete", "retrieval_outcome": "results"}
 
 
 def _settings():
@@ -38,7 +42,7 @@ def _capture(dispatcher, body: dict | None = None) -> list[httpx.Request]:
 
     async def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json=copy.deepcopy(body) if body is not None else {"results": []})
+        return httpx.Response(200, json=copy.deepcopy(body) if body is not None else {"results": [], "execution_status": "complete", "retrieval_outcome": "no_results"})
 
     dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return seen

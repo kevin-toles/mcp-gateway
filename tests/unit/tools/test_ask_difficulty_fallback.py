@@ -42,7 +42,7 @@ def _payloads(dispatcher) -> list[dict]:
     return [c.args[1] for c in dispatcher.dispatch.await_args_list]
 
 
-EMPTY = {"results": [], "total": 0}
+EMPTY = {"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results"}
 
 
 # ── one upstream call, no marker ──────────────────────────────────────────────────────────────────────────────────
@@ -62,7 +62,7 @@ async def test_no_difficulty_makes_exactly_one_call_and_adds_no_marker():
 
 @pytest.mark.asyncio
 async def test_an_empty_answer_is_an_honest_empty_with_one_call_and_no_marker():
-    ask, dispatcher = _ask(_result(EMPTY), _result({"results": [_hit(1)], "total": 1}))
+    ask, dispatcher = _ask(_result(EMPTY), _result({"results": [_hit(1)], "total": 1, "execution_status": "complete", "retrieval_outcome": "results"}))
 
     out = await ask(query=QUERY)
 
@@ -114,7 +114,7 @@ async def test_an_unreachable_backend_fails_the_tool_call():
 async def test_no_marker_on_the_admin_answer_nor_in_the_customer_visible_projection():
     from src.security import external_contract
 
-    ask, _ = _ask(_result({"results": [_hit(1), _hit(2)], "total": 2}))
+    ask, _ = _ask(_result({"results": [_hit(1), _hit(2)], "total": 2, "execution_status": "complete", "retrieval_outcome": "results"}))
     out = await ask(query=QUERY)
 
     assert "difficulty_filter" not in out

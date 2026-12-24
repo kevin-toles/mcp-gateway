@@ -317,7 +317,8 @@ def test_an_empty_mcp_call_logs_outcome_empty(tmp_path, audit_settings, monkeypa
 
 
 def test_an_empty_call_through_the_real_rest_route_logs_outcome_empty(tmp_path, audit_settings):
-    entry = _rest_route_entry(tmp_path, "hybrid_search", {"results": []}, payload={"query": "REST vs gRPC"})
+    entry = _rest_route_entry(tmp_path, "hybrid_search", {"results": [], "execution_status": "complete", "retrieval_outcome": "no_results"},
+                              payload={"query": "REST vs gRPC"})
     assert entry["status"] == "empty"
 
 

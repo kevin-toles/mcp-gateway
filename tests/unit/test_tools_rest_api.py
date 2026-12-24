@@ -23,6 +23,10 @@ from src.tool_dispatcher import ToolDispatcher
 from src.tools_rest_api import create_tools_router
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "uss_responses_oq95.json").read_text())
+# AC-ETDI-1.0.495 (v0.366; strict since ETDI-1.0.2119): a USS-RS search body carries the two status words; the oq95
+# recording predates them (USS-RS .2108/.2109).
+FIXTURE["hybrid"] = {**FIXTURE["hybrid"], "execution_status": "complete", "retrieval_outcome": "results"}
+FIXTURE["ring"] = {**FIXTURE["ring"], "execution_status": "complete", "retrieval_outcome": "results"}
 FORBIDDEN = {"score", "rank", "rings", "ring_0", "ring_level", "edge_type", "path_types", "provenance_chains",
              "training_signal", "reason", "relevance", "vector_score", "graph_score", "chapter_id", "book_title"}
 # step 8 forbids the `suggested_searches` reason and relevance, not the suggestions themselves

@@ -35,7 +35,7 @@ def _ring_handler(captured: dict):
 
     def mock(request: httpx.Request) -> httpx.Response:
         captured["params"] = dict(request.url.params)
-        return httpx.Response(200, json={"ring_0": {}, "rings": {}})
+        return httpx.Response(200, json={"ring_0": {}, "rings": {}, "execution_status": "complete", "retrieval_outcome": "no_results"})
 
     dispatcher = ToolDispatcher(Settings())
     dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock))

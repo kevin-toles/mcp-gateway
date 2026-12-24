@@ -38,7 +38,7 @@ def _handler(tool: str):
     import importlib
 
     dispatcher = MagicMock()
-    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": [{"id": "ch-1", "payload": {}}]},
+    dispatcher.dispatch = AsyncMock(return_value=MagicMock(body={"results": [{"id": "ch-1", "payload": {}}], "execution_status": "complete", "retrieval_outcome": "results"},
                                                            status_code=200, elapsed_ms=1.0))
     return importlib.import_module(f"src.tools.{tool}").create_handler(dispatcher, MagicMock(sanitize=lambda b: b)), \
         dispatcher

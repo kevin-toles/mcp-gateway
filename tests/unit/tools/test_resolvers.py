@@ -23,7 +23,7 @@ def _capturing_dispatcher() -> tuple[ToolDispatcher, list[dict]]:
 
     async def transport(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
-        return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+        return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
     d = ToolDispatcher(Settings())
     d._client = httpx.AsyncClient(transport=httpx.MockTransport(transport))

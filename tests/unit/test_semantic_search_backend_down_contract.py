@@ -49,7 +49,7 @@ async def test_a_backend_down_answer_is_a_valid_protocol_response(backend_503_se
 
 async def test_a_backend_answer_is_returned_as_is(monkeypatch):
     async def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"results": [], "total": 0})
+        return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results"})
 
     async def no_activity(service_name, activity_url=None):  # a success reports activity to the live lifecycle daemon (:8079): never here
         return None

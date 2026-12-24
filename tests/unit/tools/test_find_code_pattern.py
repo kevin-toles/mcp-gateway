@@ -48,7 +48,7 @@ class TestFindCodePatternDefaultDispatch:
             import json
 
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -66,7 +66,7 @@ class TestFindCodePatternDefaultDispatch:
             import json
 
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -93,7 +93,7 @@ class TestFindCodePatternExamplesMapping:
             import json
 
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -111,7 +111,7 @@ class TestFindCodePatternExamplesMapping:
             import json
 
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -129,7 +129,7 @@ class TestFindCodePatternExamplesMapping:
             import json
 
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -151,7 +151,7 @@ class TestFindCodePatternInvalidExamples:
         from src.tools.find_code_pattern import create_handler
 
         async def mock_transport(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)
@@ -167,7 +167,7 @@ class TestFindCodePatternInvalidExamples:
 
         async def mock_transport(request: httpx.Request) -> httpx.Response:
             called["count"] += 1
-            return httpx.Response(200, json={"results": [], "total": 0, "latency_ms": 1.0})
+            return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results", "latency_ms": 1.0})
 
         dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_transport))
         handler = create_handler(dispatcher)

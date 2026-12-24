@@ -61,7 +61,7 @@ def _server(monkeypatch, answers_after_s: float):
         attempts.append(read_budget)
         if read_budget is not None and read_budget < answers_after_s:
             raise httpx.ReadTimeout("backend still waking COS", request=request)
-        return httpx.Response(200, json={"results": [], "total": 0})
+        return httpx.Response(200, json={"results": [], "total": 0, "execution_status": "complete", "retrieval_outcome": "no_results"})
 
     async def no_activity(service_name, activity_url=None):  # never the live lifecycle daemon (:8079)
         return None

@@ -56,7 +56,7 @@ async def test_the_admin_path_keeps_the_whole_entry():
     from src.tool_dispatcher import ToolDispatcher
     from src.tools.semantic_search import create_handler
 
-    body = _hybrid_body()
+    body = {**_hybrid_body(), "execution_status": "complete", "retrieval_outcome": "results"}  # AC-ETDI-1.0.495: as USS-RS sends it
     dispatcher = ToolDispatcher(Settings())
     dispatcher._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
     result = await create_handler(dispatcher, OutputSanitizer())(query="kalman filter")
