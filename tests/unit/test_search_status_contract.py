@@ -9,8 +9,8 @@ Gateway rules (orchestrator go, 2026-12-02):
 - both words present and valid → passed through unchanged;
 - a word outside the set, or only one of the two fields → a backend contract violation: ``internal_error`` to the
   agent, the raw value in the audit log only;
-- TRANSITIONAL — both fields missing (USS-RS before its own change ships) → passed through with the internal marker
-  ``status_contract: "missing_from_backend"`` plus an audit entry; a follow-up pair switches this to strict;
+- both fields missing → ``internal_error`` too, no marker (ETDI-1.0.2118, v0.368: strict once USS-RS ships the fields —
+  .2108/.2109 20782a0/e9cf7c3 are live); earlier TRANSITIONAL: passed through marked ``missing_from_backend``;
 - the gateway never derives either word.
 """
 
@@ -136,20 +136,32 @@ async def test_an_invalid_word_or_a_lone_field_is_internal_error_with_the_raw_va
         assert value in detail, "the raw value is in the audit log"
 
 
-# ── TRANSITIONAL: both fields missing ─────────────────────────────────────────────────────────────────────────────
+# ── strict: both fields missing (ETDI-1.0.2118, v0.368) ───────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool,args", SEARCH_CALLS)
-async def test_transitional_both_fields_missing_passes_through_marked_and_audited(tool, args, audit_path):
-    body = _body()
-    out = await _call(tool, body)(**args)
+async def test_both_fields_missing_is_internal_error_with_no_marker(tool, args, audit_path):
+    """ETDI-1.0.2118 RED: a USS-RS search response with both status fields missing is a backend contract violation —
+    internal_error to the agent, no status_contract marker, the gap audited; the gateway never derives a word."""
+    with pytest.raises(ToolError) as caught:
+        await _call(tool, _body())(**args)
 
-    assert out["status_contract"] == "missing_from_backend"
-    assert "execution_status" not in out and "retrieval_outcome" not in out, "the gateway never derives a word"
-    assert out["results"] == body["results"]
-    assert any(e.get("error_code") == "status_contract_missing" and tool in e.get("tool", "")
-               for e in _entries(audit_path))
+    assert str(caught.value) == "internal_error"
+    entries = _entries(audit_path)
+    assert any(e.get("error_code") == "internal_error" and tool in e.get("tool", "") for e in entries)
+    assert not any(e.get("error_code") == "status_contract_missing" for e in entries), "no transitional entry"
+
+
+def test_the_transitional_marker_is_gone():
+    from src.security import tool_errors
+
+    assert not hasattr(tool_errors, "_audit_contract_gap")
+    assert "missing_from_backend" not in pathlib_text("src/security/tool_errors.py")
+
+
+def pathlib_text(rel: str) -> str:
+    return (Path(__file__).resolve().parents[2] / rel).read_text()
 
 
 @pytest.mark.asyncio
