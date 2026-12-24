@@ -395,17 +395,13 @@ SEARCH_TOOLS: frozenset[str] = frozenset(
     "ask search_in semantic_search hybrid_search knowledge_search knowledge_refine find_code_pattern pattern_search "
     "diagram_search uss_ring_search".split())
 STATUS_FIELDS: tuple[str, str] = ("execution_status", "retrieval_outcome")
-STATUS_CONTRACT_MARKER = "status_contract"
 
 
 def _search_status(body: Any, tool: str, status_code: int) -> Any:
-    """Hold a search response to the two-word contract. Valid words pass unchanged; a word outside the set, or one
-    field without the other, is a backend contract violation (``internal_error``, the raw value audited only); the
-    gateway never derives either word.
-
-    TRANSITIONAL (OQ#94 follow-up pending): a response with BOTH fields missing — USS-RS before its own change ships —
-    passes through with the internal marker ``status_contract: "missing_from_backend"`` plus an audit entry. A
-    follow-up pair switches this to strict (internal_error) once USS-RS sends the fields."""
+    """Hold a search response to the two-word contract. Valid words pass unchanged; a word outside the set, one field
+    without the other, or neither field is a backend contract violation (``internal_error``, the raw value audited
+    only); the gateway never derives either word. Strict since ETDI-1.0.2119 (v0.368): USS-RS sends both fields on
+    every ring and hybrid route (.2108/.2109); the transitional pass-through for a response with neither is gone."""
     from pydantic import ValidationError
 
     from src.models.schemas import SearchStatus
@@ -413,32 +409,12 @@ def _search_status(body: Any, tool: str, status_code: int) -> Any:
     if not isinstance(body, dict):
         return body
     present = {k: body[k] for k in STATUS_FIELDS if k in body}
-    if not present:
-        _audit_contract_gap(tool, status_code)
-        return {**body, STATUS_CONTRACT_MARKER: "missing_from_backend"}
     try:
         SearchStatus(**present)
     except ValidationError:
         _audit_error(tool, status_code, "internal_error", {"status_contract_violation": present})
         return {"error": "internal_error"}
     return body
-
-
-def _audit_contract_gap(tool: str, status_code: int) -> None:
-    """TRANSITIONAL: record that the backend sent neither status word (OQ#94)."""
-    from pathlib import Path
-
-    from src.security.audit import create_audit_entry
-
-    tenant, sub, tier, ip = _caller()
-    entry = create_audit_entry(tenant_id=tenant, actor_sub=sub, tier=tier, source_ip=ip, tool=tool or "unknown",
-                               input_data={}, status="contract_gap", status_code=status_code, latency_ms=0.0,
-                               error_code="status_contract_missing", context=_request_context())
-    entry.error_detail = "execution_status and retrieval_outcome both missing from the backend response (transitional)"
-    path = Path(_audit_log_path())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(entry.to_json() + "\n")
 
 
 def _error_http_status(code: str) -> int:
