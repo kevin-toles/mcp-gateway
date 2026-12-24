@@ -13,6 +13,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         scope: str = "",
         include_code_chunks: bool = False,
         include_diagrams: bool = False,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Concentric search on unified-search-rs: the best match (ring_0) plus related material grouped in rings by level.
 
@@ -31,6 +32,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             payload["include_code_chunks"] = "true"
         if include_diagrams:
             payload["include_diagrams"] = "true"
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = "true"
         result = await dispatcher.dispatch(TOOL_NAME, payload, method="GET")
         return tool_errors.checked(sanitizer.sanitize(result.body), status_code=result.status_code, tool=TOOL_NAME)
     return uss_ring_search

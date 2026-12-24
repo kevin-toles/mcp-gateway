@@ -26,6 +26,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         expand_taxonomy: bool = False,
         mmr_rerank: bool = False,
         mmr_lambda: float = 0.5,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Search all KB collections (textbooks, code, patterns).
 
@@ -56,6 +57,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "mmr_rerank": validated.mmr_rerank,
             "mmr_lambda": validated.mmr_lambda,
         }
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

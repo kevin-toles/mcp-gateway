@@ -35,6 +35,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         diagram_type: str | None = None,
         limit: int = 10,
         top_k: int | None = None,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Search KB architecture diagrams using natural-language descriptions.
 
@@ -78,6 +79,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             "include_graph": False,  # diagram search ranks by vector only (Diagram nodes exist, V017)
         }
 
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         sanitized = sanitizer.sanitize(result.body)
 

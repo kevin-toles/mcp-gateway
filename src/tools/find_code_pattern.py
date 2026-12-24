@@ -41,7 +41,8 @@ def _resolve_examples(examples: str) -> str:
 
 def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
     @tool_errors.coarse_errors(TOOL_NAME)
-    async def find_code_pattern(query: str, examples: str = "both") -> dict:
+    async def find_code_pattern(query: str, examples: str = "both",
+                                include_flagged_language: bool = False) -> dict:
         pattern_type = _resolve_examples(examples)
         collection = _PATTERN_COLLECTION_MAP[pattern_type]
         payload = {
@@ -50,6 +51,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):
             "limit": 10,
             "include_graph": True,
         }
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch("pattern_search", payload)
         return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

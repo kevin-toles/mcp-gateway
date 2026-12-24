@@ -44,6 +44,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         subject_subdomains: list[str] | None = None,
         subject_domains: list[str] | None = None,
         frameworks: list[str] | None = None,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Combines semantic search with keyword matching for better precision.
 
@@ -116,6 +117,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
             value = getattr(validated, facet)
             if value is not None:
                 payload[facet] = value
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

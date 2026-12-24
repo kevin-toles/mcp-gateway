@@ -132,7 +132,7 @@ async def test_the_ask_schema_has_no_difficulty_property():
 
     async with Client(_server(_dispatcher())) as client:
         tools = {t.name: t for t in await client.list_tools()}
-    assert set(tools["ask"].inputSchema.get("properties", {})) == {"query", "max_results"}
+    assert set(tools["ask"].inputSchema.get("properties", {})) == {"query", "max_results", "include_flagged_language"}  # AC-ETDI-1.0.619 (.2557): every search tool also takes include_flagged_language
 
 
 def test_the_ask_description_says_there_is_no_difficulty_control():

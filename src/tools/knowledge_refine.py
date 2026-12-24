@@ -27,6 +27,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         collection: str = "chapters",
         limit: int = 5,
         mmr_rerank: bool = True,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Targeted search within a single KB collection.
 
@@ -62,6 +63,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer: OutputSanitizer):
         granularity = granularity_for(collection, SHELF_GRANULARITY)
         if granularity:
             payload["granularity"] = granularity
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch(TOOL_NAME, payload)
         return tool_errors.checked(sanitizer.sanitize(result.body), collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

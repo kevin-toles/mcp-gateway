@@ -39,6 +39,7 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
         query: str,
         source: str = "textbooks",
         max_results: int = 5,
+        include_flagged_language: bool = False,  # AC-ETDI-1.0.619: flagged-language content only on request
     ) -> dict:
         """Search within a specific knowledge shelf.
 
@@ -66,6 +67,8 @@ def create_handler(dispatcher: ToolDispatcher, sanitizer=None):  # noqa: ANN001
         if granularity:
             payload["granularity"] = granularity
 
+        if include_flagged_language:  # AC-ETDI-1.0.619: forwarded unchanged when set
+            payload["include_flagged_language"] = True
         result = await dispatcher.dispatch("knowledge_refine", payload)
         return tool_errors.checked(result.body, collection=payload.get("collection", ""), status_code=result.status_code, tool=TOOL_NAME)
 

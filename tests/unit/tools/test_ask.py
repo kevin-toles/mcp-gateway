@@ -131,7 +131,7 @@ class TestAskHandlerSignature:
         sig = inspect.signature(handler)
         param_names = list(sig.parameters.keys())
 
-        assert len(param_names) == 2, f"Expected 2 params, got: {param_names}"
+        assert len(param_names) == 3, f"Expected 3 params, got: {param_names}"  # AC-ETDI-1.0.619 (.2557): every search tool also takes include_flagged_language
 
     def test_handler_parameter_names_are_query_max_results(self, dispatcher: ToolDispatcher) -> None:
         from src.tools.ask import create_handler
@@ -140,4 +140,4 @@ class TestAskHandlerSignature:
         sig = inspect.signature(handler)
         param_names = list(sig.parameters.keys())
 
-        assert param_names == ["query", "max_results"], f"Unexpected params: {param_names}"
+        assert param_names == ["query", "max_results", "include_flagged_language"], f"Unexpected params: {param_names}"  # AC-ETDI-1.0.619 (.2557): every search tool also takes include_flagged_language
