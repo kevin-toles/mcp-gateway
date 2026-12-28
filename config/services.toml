@@ -82,6 +82,11 @@ runtime = "native"
 # Double quotes only: HWC wraps the spawn in sh -c '...', so a single quote here ends the wrapper (COS exits 0 at spawn).
 hot_idle_secs = 600
 warm_idle_secs = 0
+# ETDI-1.0.3951: COS self-reports activity, so HWC holds it during an open request only for max_request_secs (default
+# 600 cut three /embed/profile/pieces chapters of 10.8-10.9M chars at 1,205-1,234 s, aipd-solo1 2026-12-28). 3600 covers
+# the largest text COS accepts, COS_EMBED_PROFILE_MAX_CHARS 12,000,000 x the callers' 0.16 s per 1,000 chars = 1,920 s
+# (about 1.9x margin; slowest measured 1,295 s for 11.86M, .3872 ladder s8); ceiling 7,200.
+max_request_secs = 3600
 ready_path = "/ready"
 spawn = "cd ${POC_ROOT}/Code-Orchestrator-Service && sh ${POC_ROOT}/mcp-gateway/scripts/hwc_env_check.sh ${ENV_DRIFT} && COS_CODEBERT_START_MODE=warm COS_GRAPHCODEBERT_START_MODE=cold COS_CODET5_START_MODE=cold CHAPTER_MAX_SHARE=0.60 CHAPTER_CHECK_MIN_PAGES=100 CODE_LINE_MODEL_DIR=\"/Volumes/TDS-Database-Infrastructure/Platform Data Sets [CLEANED]/evaluation/cos-code-line-answer-key/bundle_option6_s202_2026-11-19\" .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8083"
 
