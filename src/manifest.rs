@@ -224,6 +224,25 @@ mod tests {
         assert_eq!(embedded().services["struct-analyzer"].max_request_secs(), 5400);
     }
 
+    // ETDI-1.0.3950 (f-5 2026-12-28): COS self-reports activity, so HWC holds it during an open request only for its
+    // max_request_secs; past that, with hot_idle 600 / warm_idle 0, HWC stops it about 600 s later. With the 600 default
+    // three /embed/profile/pieces chapters (10.8-10.9M chars) were cut at 1,205-1,234 s (aipd-solo1, shim stops
+    // 20:53:28 / 21:14:28 / 21:35:28Z). The value must outlast the largest text COS accepts (COS_EMBED_PROFILE_MAX_CHARS
+    // 12,000,000, ETDI .3872) at the callers' timeout rate (0.16 s per 1,000 chars) = 1,920 s, within the 7,200 ceiling.
+    #[test]
+    fn code_orchestrator_max_request_outlasts_the_largest_pieces_request() {
+        // Copied constant (one stated source): Code-Orchestrator-Service src/api/embed.py `_DEFAULT_PROFILE_MAX_CHARS =
+        // 12_000_000`, the §7 default of COS_EMBED_PROFILE_MAX_CHARS (ETDI .3872). Change both together.
+        let cos_max_chars: u64 = 12_000_000;
+        // The callers' /pieces timeout rate (.3872 ladder: 11.86M chars in 1,295 s, so callers allow 0.16 s per 1,000 chars).
+        let caller_secs_per_kchar = 0.16_f64;
+        let needed = (cos_max_chars as f64 / 1000.0 * caller_secs_per_kchar).ceil() as u64;
+        assert_eq!(needed, 1920);
+        let secs = embedded().services["code-orchestrator"].max_request_secs();
+        assert!(secs >= needed, "code-orchestrator max_request_secs {secs} < {needed} s needed for a 12,000,000-char /pieces request");
+        assert!(secs <= crate::lifecycle::MAX_REQUEST_SECS_CEILING);
+    }
+
     // DEV-MCP-023 (decision 2026-11-24): "`health_kill_grace_secs` | 120 for
     // every service (global ceiling 7200 ...); per-service override; no
     // struct-analyzer override. Independent of `max_request_secs`: no fallback".
