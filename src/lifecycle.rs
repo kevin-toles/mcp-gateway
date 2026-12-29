@@ -3576,4 +3576,101 @@ llamacpp:requests_processing 0\n";
         assert_eq!(registry.get("code-orchestrator").unwrap().tier, ActivationTier::Cold);
     }
 
+
+    // ── ETDI-1.0.4132: a healthy pass reports last_health for a never-failed service ──
+    // /status showed last_health null for every service that had passed every check since the
+    // shim started (2026-12-29 22:34Z: semantic-search 2457/2457 passed, last_health null),
+    // because a healthy pass only wrote it when failure_count > 0. The write must not go through
+    // record_request: health checks are not activity and must not hold a service Hot.
+
+    fn healthy_entry(name: &str, port: u16, stale_secs: u64) -> (ServiceEntry, Option<Instant>) {
+        let mut entry = make_entry(name, port, ActivationTier::Hot);
+        let stale = Instant::now().checked_sub(Duration::from_secs(stale_secs));
+        entry.last_request = stale;
+        (entry, stale)
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4132_healthy_pass_reports_healthy_for_never_failed_service() {
+        let (port, mut server) = spawn_http_server(200).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let (entry, _) = healthy_entry("never-failed", port, 120);
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let _ = server.kill().await;
+
+        let svc = registry.get("never-failed").unwrap();
+        assert_eq!(svc.health_checks_passed, 1, "the pass must have probed the service healthy");
+        assert!(
+            matches!(svc.last_health, Some(HealthState::Healthy)),
+            "a never-failed service must read last_health Healthy after a healthy pass, got {:?}",
+            svc.last_health
+        );
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4132_healthy_pass_leaves_last_request_unchanged() {
+        let (port, mut server) = spawn_http_server(200).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let (entry, stale) = healthy_entry("quiet-svc", port, 120);
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let _ = server.kill().await;
+
+        let svc = registry.get("quiet-svc").unwrap();
+        assert_eq!(svc.health_checks_passed, 1, "the pass must have probed the service healthy");
+        assert_eq!(svc.last_request, stale, "a health check is not activity: last_request must not move");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4132_idle_service_still_demotes_while_passing_health_checks() {
+        let (port, mut server) = spawn_http_server(200).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let (mut entry, _) = healthy_entry("idle-healthy", port, 120);
+        entry.hot_idle_timeout_secs = 60;
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        health_failure_pass(&registry, "hybrid", false).await;
+        assert_eq!(registry.get("idle-healthy").unwrap().health_checks_passed, 2);
+
+        let reg_clone = registry.clone();
+        let handle = tokio::spawn(async move {
+            shim_idle_monitor(reg_clone).await;
+        });
+        wait_for_tier(&registry, "idle-healthy", ActivationTier::Warm).await;
+        handle.abort();
+        let _ = server.kill().await;
+
+        assert_eq!(
+            registry.get("idle-healthy").unwrap().tier,
+            ActivationTier::Warm,
+            "a service idle past its Hot timeout must still demote although its health checks pass"
+        );
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4132_recovered_service_still_resets_failures() {
+        let (port, mut server) = spawn_http_server(200).await;
+        let registry = Arc::new(ServiceRegistry::new());
+        let (mut entry, _) = healthy_entry("recovered-svc", port, 120);
+        entry.failure_count = 2;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(30));
+        entry.last_health = Some(HealthState::Unreachable);
+        registry.register(entry);
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let _ = server.kill().await;
+
+        let svc = registry.get("recovered-svc").unwrap();
+        assert_eq!(svc.failure_count, 0, "recovery must reset failure_count as today");
+        assert!(svc.first_failure_at.is_none(), "recovery must clear the failure streak as today");
+        assert!(matches!(svc.last_health, Some(HealthState::Healthy)));
+    }
 }
