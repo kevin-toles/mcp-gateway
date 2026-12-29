@@ -768,6 +768,9 @@ pub(crate) async fn health_failure_pass(
         if is_healthy {
             if entry.failure_count > 0 {
                 registry.update_health(&entry.name, HealthState::Healthy);
+            } else {
+                // ETDI-1.0.4133: report Healthy without touching last_request (see note_healthy_pass).
+                registry.note_healthy_pass(&entry.name);
             }
             // DEV-MCP-023: a healthy pass ends any health grace.
             registry.clear_health_grace(&entry.name);

@@ -465,6 +465,16 @@ impl ServiceRegistry {
         false
     }
 
+    /// ETDI-1.0.4133: a healthy pass on a service with no failure streak records `last_health = Healthy` and
+    /// nothing else. Unlike [`Self::update_health`] it does not call `record_request` (a health check is not
+    /// activity, so it must not hold a service Hot) and has no failure state to reset.
+    pub fn note_healthy_pass(&self, name: &str) {
+        let mut entries = self.entries.write().unwrap();
+        if let Some(entry) = entries.get_mut(name) {
+            entry.last_health = Some(HealthState::Healthy);
+        }
+    }
+
     pub fn increment_health_check(&self, name: &str, passed: bool) {
         let mut entries = self.entries.write().unwrap();
         if let Some(entry) = entries.get_mut(name) {
