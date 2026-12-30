@@ -787,6 +787,12 @@ pub(crate) async fn health_failure_pass(
         let Some(current) = registry.get(&entry.name) else {
             continue;
         };
+        // ETDI-1.0.4315: decide on the re-fetched entry, not the probe snapshot. The idle reaper (or a
+        // probe) may have moved the service to Cold and stopped it since the probe: being down is then
+        // expected, and only a real request may start it again.
+        if down_is_expected(&current) {
+            continue;
+        }
         if current.failure_count < HEALTH_FAILURE_RESPAWN_THRESHOLD {
             continue;
         }
