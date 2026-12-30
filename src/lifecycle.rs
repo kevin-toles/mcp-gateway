@@ -2847,31 +2847,118 @@ llamacpp:requests_processing 0\n";
         assert_eq!(registry.get("isolated").unwrap().tier, ActivationTier::Cold);
     }
 
-    /// A service in active use (activity within its Hot timeout) that dies is an
-    /// outage: the monitor still respawns it.
-    #[tokio::test]
-    #[serial]
-    async fn test_health_pass_respawns_a_service_in_use() {
-        let port = free_port().await;
-        let marker = std::env::temp_dir().join(format!("hwc-inuse-{port}"));
-        let _ = std::fs::remove_file(&marker);
+    // ── ETDI-1.0.4316: a health failure stops a Native service and leaves it Cold; it is never respawned ──
+    // Standing lifecycle invariant (user, NON-NEGOTIABLE): valid requests drive lifecycle transitions, not health
+    // monitors — "Never treat health_failure_monitor or startup_scan as substitutes for request-driven transitions".
+    // A respawning monitor is a monitor driving a transition. 2026-12-30 04:48:16-21Z: after operator stops by pid,
+    // the monitor respawned llama, ai-agents and CMS (memory at 21%). This deliberately drops the former
+    // "crashed in use → respawn" rule (test_health_pass_respawns_a_service_in_use, replaced here): the next real
+    // request wakes the service through ensure_ready.
+
+    fn failing_in_use_entry(name: &str, port: u16, marker: &std::path::Path) -> ServiceEntry {
         let script = ready_server_script();
-        let registry = Arc::new(ServiceRegistry::new());
-        let mut entry = native_entry(
-            "inuse-svc",
-            port,
-            format!("python3 {} {} {}", script.display(), port, marker.display()),
-        );
-        entry.tier = ActivationTier::Hot;
-        entry.last_request = Some(Instant::now());
+        let mut entry = native_entry(name, port, format!("python3 {} {} {}", script.display(), port, marker.display()));
+        entry.tier = ActivationTier::Warm;
+        entry.last_request = Some(Instant::now()); // in use
         entry.failure_count = HEALTH_FAILURE_RESPAWN_THRESHOLD;
         entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(FAILURE_DURATION_GATE_SECS + 60));
-        registry.register(entry);
+        entry
+    }
+
+    /// Wait up to 3 s for a spawn's marker or listener, so a late respawn is seen; true if one appeared.
+    async fn respawn_seen(port: u16, marker: &std::path::Path) -> bool {
+        for _ in 0..30 {
+            if marker.exists() || crate::spawn::is_port_bound(port).await { return true; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4316_crashed_in_use_service_is_stopped_cold_not_respawned() {
+        let port = free_port().await;
+        let marker = std::env::temp_dir().join(format!("hwc-crashed-{port}"));
+        let _ = std::fs::remove_file(&marker);
+        let registry = Arc::new(ServiceRegistry::new());
+        registry.register(failing_in_use_entry("crashed-svc", port, &marker));
 
         health_failure_pass(&registry, "hybrid", false).await;
+        let respawned = respawn_seen(port, &marker).await;
         crate::spawn::kill_port_listeners(port).await;
 
-        assert!(marker.exists(), "a dead service in use must be respawned");
+        let svc = registry.get("crashed-svc").unwrap();
+        assert!(!respawned, "a crashed service in use must not be respawned by the monitor");
+        assert_eq!(svc.tier, ActivationTier::Cold, "it is left Cold for the next real request");
+        assert!(matches!(svc.last_health, Some(HealthState::Unreachable)), "the failure stays recorded");
+        assert!(
+            svc.last_transition_reason.as_deref().is_some_and(|r| r.contains("health-failed-stopped")),
+            "/status names the health failure as the reason it went Cold, got {:?}",
+            svc.last_transition_reason
+        );
+        assert!(svc.last_transition_at.is_some(), "/status carries when it went Cold");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4316_a_request_after_the_stop_starts_it_through_ensure_ready() {
+        let port = free_port().await;
+        let marker = std::env::temp_dir().join(format!("hwc-crashed-wake-{port}"));
+        let _ = std::fs::remove_file(&marker);
+        let registry = Arc::new(ServiceRegistry::new());
+        registry.register(failing_in_use_entry("wake-svc", port, &marker));
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        let respawned = respawn_seen(port, &marker).await;
+        let tier_after_pass = registry.get("wake-svc").unwrap().tier;
+        let out = if respawned { None } else { Some(ensure_ready(&registry, "wake-svc", Duration::from_secs(20)).await) };
+        crate::spawn::kill_port_listeners(port).await;
+
+        assert!(!respawned, "the monitor must not start it");
+        assert_eq!(tier_after_pass, ActivationTier::Cold);
+        assert_eq!(out, Some(EnsureReady::Ready { spawned: true }), "a real request starts it");
+        assert!(marker.exists(), "ensure_ready ran its spawn command");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4316_a_pid_killed_service_stays_down() {
+        let port = free_port().await;
+        let marker = std::env::temp_dir().join(format!("hwc-killed-{port}"));
+        let _ = std::fs::remove_file(&marker);
+        let script = ready_server_script();
+        let mut server = tokio::process::Command::new("python3")
+            .args([script.display().to_string(), port.to_string()])
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn python server");
+        for _ in 0..50 {
+            if crate::spawn::is_port_bound(port).await { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = failing_in_use_entry("killed-svc", port, &marker);
+        entry.failure_count = 0;
+        entry.first_failure_at = None;
+        registry.register(entry.clone());
+        health_failure_pass(&registry, "hybrid", false).await;
+        assert_eq!(registry.get("killed-svc").unwrap().health_checks_passed, 1, "it was healthy before the kill");
+
+        // The operator stops it by pid; its failures then pass the threshold and the duration gate.
+        let _ = server.kill().await;
+        let _ = server.wait().await;
+        let mut after = registry.get("killed-svc").unwrap();
+        after.failure_count = HEALTH_FAILURE_RESPAWN_THRESHOLD;
+        after.first_failure_at = Instant::now().checked_sub(Duration::from_secs(FAILURE_DURATION_GATE_SECS + 60));
+        after.last_request = Some(Instant::now());
+        registry.register(after);
+        health_failure_pass(&registry, "hybrid", false).await;
+        health_failure_pass(&registry, "hybrid", false).await;
+        let respawned = respawn_seen(port, &marker).await;
+        crate::spawn::kill_port_listeners(port).await;
+
+        assert!(!respawned, "a service stopped by pid must stay down");
+        assert_eq!(registry.get("killed-svc").unwrap().tier, ActivationTier::Cold);
     }
 
     /// A service that fails health (503) while another process holds a request
