@@ -3676,4 +3676,69 @@ llamacpp:requests_processing 0\n";
         assert!(svc.first_failure_at.is_none(), "recovery must clear the failure streak as today");
         assert!(matches!(svc.last_health, Some(HealthState::Healthy)));
     }
+
+    // ── ETDI-1.0.4314: the monitor never respawns a service that went Cold during the pass ──
+    // 2026-12-30 04:45:42Z (shim log): the idle reaper took inference-service-cpp Warm→Cold and stopped it at
+    // .776/.802; at .873 health_failure_monitor logged "consecutive failures exceeded threshold — respawning"
+    // with tier Cold and respawned it (pid 35174). The pass probes a snapshot, then acts; its only
+    // "Cold Native = down is expected" check read the snapshot, not the re-fetched entry.
+    #[tokio::test]
+    #[serial]
+    async fn test_4314_service_reaped_to_cold_during_the_pass_is_not_respawned() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let port = free_port().await; // the service port: nothing listens (the reaper stopped it)
+        let marker = std::env::temp_dir().join(format!("hwc-reaped-{port}"));
+        let _ = std::fs::remove_file(&marker);
+        let script = ready_server_script();
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = native_entry(
+            "reaped-svc",
+            port,
+            format!("python3 {} {} {}", script.display(), port, marker.display()),
+        );
+        // In use, past the failure threshold and duration gate: today's respawn conditions all hold.
+        entry.tier = ActivationTier::Warm;
+        entry.last_request = Some(Instant::now());
+        entry.failure_count = HEALTH_FAILURE_RESPAWN_THRESHOLD;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(FAILURE_DURATION_GATE_SECS + 60));
+        // Health is probed on a separate in-process port. Its first probe stands in for the reaper firing
+        // between the probe and the decision: it moves the entry Warm→Cold (idle timeout) and answers 503.
+        let health = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        entry.health_port = health.local_addr().unwrap().port();
+        registry.register(entry);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (reg2, hits2) = (registry.clone(), hits.clone());
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = health.accept().await else { return };
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                let first = hits2.fetch_add(1, Ordering::SeqCst) == 0;
+                if first {
+                    reg2.apply_event("reaped-svc", TierEvent::IdleTimeout);
+                }
+                let status = if first { "503 Service Unavailable" } else { "200 OK" };
+                let _ = sock
+                    .write_all(format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes())
+                    .await;
+            }
+        });
+
+        health_failure_pass(&registry, "hybrid", false).await;
+        // A respawn may still be starting when the pass returns: wait up to 3 s for any sign of it,
+        // then stop whatever started so no test server outlives the test.
+        let mut spawned = false;
+        for _ in 0..30 {
+            spawned = marker.exists() || crate::spawn::is_port_bound(port).await;
+            if spawned { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        crate::spawn::kill_port_listeners(port).await;
+        server.abort();
+
+        assert!(hits.load(Ordering::SeqCst) >= 1, "the pass must have probed the service");
+        assert!(!spawned, "a service the reaper moved to Cold must not be respawned by the monitor");
+        assert_eq!(registry.get("reaped-svc").unwrap().tier, ActivationTier::Cold, "it stays Cold for the next real request");
+    }
 }
