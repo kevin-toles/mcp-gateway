@@ -158,9 +158,9 @@ pub enum TierEvent {
     HealthDegraded,
     /// The idle monitor's timeout for the current tier elapsed.
     IdleTimeout,
-    /// A Native service nobody is using failed its health checks; it is stopped
-    /// and left Cold for the next real request (request-driven lifecycle).
-    DownWhileIdle,
+    /// A Native service failed its health checks past the threshold; it is stopped and left Cold for the next
+    /// real request, whether or not it was in use (request-driven lifecycle, ETDI-1.0.4317: never respawned).
+    HealthFailedStopped,
     /// A startup-test probe started the service, verified it, and stopped it.
     ProbeStopped,
 }
@@ -173,7 +173,7 @@ impl TierEvent {
             TierEvent::SpawnSucceeded => "spawn-succeeded",
             TierEvent::HealthDegraded => "health-degraded",
             TierEvent::IdleTimeout => "idle-timeout",
-            TierEvent::DownWhileIdle => "down-while-idle",
+            TierEvent::HealthFailedStopped => "health-failed-stopped",
             TierEvent::ProbeStopped => "probe-stopped",
         }
     }
@@ -216,7 +216,7 @@ impl ServiceRegistry {
     ///   Hot  + HealthDegraded        → Warm
     ///   Hot  + IdleTimeout           → Warm
     ///   Warm + IdleTimeout           → Cold  (unless min_tier = Warm)
-    ///   Hot/Warm + DownWhileIdle     → Cold  (unused service failed; not respawned)
+    ///   Hot/Warm + HealthFailedStopped → Cold (failed health; stopped, never respawned)
     ///   everything else              → no-op
     pub fn apply_event(
         &self,
@@ -234,7 +234,7 @@ impl ServiceRegistry {
             (Hot, TierEvent::HealthDegraded) => Warm,
             (Hot, TierEvent::IdleTimeout) => Warm,
             (Warm, TierEvent::IdleTimeout) if entry.min_tier != Warm => Cold,
-            (Hot | Warm, TierEvent::DownWhileIdle) => Cold,
+            (Hot | Warm, TierEvent::HealthFailedStopped) => Cold,
             (Hot | Warm, TierEvent::ProbeStopped) => Cold,
             _ => return None,
         };

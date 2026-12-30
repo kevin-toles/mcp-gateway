@@ -492,13 +492,6 @@ fn is_shared_outage(failing: usize, checked: usize) -> bool {
     failing >= SHARED_OUTAGE_MIN_FAILING && failing * 2 > checked
 }
 
-/// A service is in use when real activity arrived within its Hot idle timeout.
-fn in_use(entry: &crate::registry::ServiceEntry) -> bool {
-    entry
-        .last_request_elapsed_secs()
-        .is_some_and(|secs| secs < entry.hot_idle_timeout_secs as f64)
-}
-
 /// True while some caller holds `service`'s spawn lock (a spawn is in progress).
 fn spawn_in_flight(service: &str) -> bool {
     spawn_lock(service).try_lock().is_err()
@@ -673,17 +666,17 @@ pub async fn startup_scan(registry: &ServiceRegistry) {
     }
 }
 
-/// Health-failure respawn monitor — spawned as a background task at shim startup.
+/// Health-failure monitor — spawned as a background task at shim startup.
 ///
 /// Every `HEALTH_CHECK_INTERVAL_SECS`, polls the `/health` endpoint of every
 /// non-Boot registry entry. On failure it calls `registry.update_health()` to
 /// increment `failure_count` (and demote Hot→Warm at threshold per registry.rs).
-/// When `failure_count >= HEALTH_FAILURE_RESPAWN_THRESHOLD`, it calls
-/// `spawn_service_and_promote()` to bring the service back up and promote it
-/// to Hot — exactly as if the shim connection handler had detected the outage.
+/// When `failure_count >= HEALTH_FAILURE_RESPAWN_THRESHOLD` (past the duration
+/// gate and the holds), a Native service is stopped and left Cold — never
+/// respawned (ETDI-1.0.4317, request-driven lifecycle): the next real request
+/// starts it through `ensure_ready`.
 ///
-/// `deployment_mode` is the string expected by `spawn::resolve_runtime`
-/// (`"hybrid"`, `"native"`, or `"docker"`).
+/// `deployment_mode` is kept for the caller's signature; the monitor no longer spawns.
 pub async fn health_failure_monitor(
     registry: Arc<ServiceRegistry>,
     deployment_mode: String,
@@ -703,7 +696,7 @@ pub async fn health_failure_monitor(
 /// One health-monitor pass over every registry entry (see [`health_failure_monitor`]).
 pub(crate) async fn health_failure_pass(
     registry: &Arc<ServiceRegistry>,
-    deployment_mode: &str,
+    _deployment_mode: &str,
     in_grace: bool,
 ) {
     let mut failed_this_cycle: Vec<String> = Vec::new();
@@ -840,95 +833,23 @@ pub(crate) async fn health_failure_pass(
             continue;
         }
 
-        // Request-driven lifecycle: only a service in use is respawned. One nobody
-        // has called within its Hot timeout is stopped (a wedged listener still
-        // holds its memory) and left Cold for the next real request.
-        if !in_use(&current) {
-            if crate::spawn::is_port_bound(current.port).await {
-                crate::spawn::kill_port_listeners(current.port).await;
-            }
-            registry.apply_event(&current.name, TierEvent::DownWhileIdle);
-            tracing::info!(
-                service = %current.name,
-                failure_count = current.failure_count,
-                "health_failure_monitor: unused service failed — stopped, left Cold (no respawn)"
-            );
-            continue;
+        // ETDI-1.0.4317: request-driven lifecycle — the monitor never respawns. A Native service that failed its
+        // health checks past the threshold is stopped (a wedged listener still holds its memory) and left Cold,
+        // in use or not; the next real request starts it through ensure_ready. User invariant: valid requests
+        // drive lifecycle transitions, not health monitors.
+        if spawn_in_flight(&current.name) {
+            continue; // a request's ensure_ready is starting it right now: not ours to stop
         }
-
-        // D-7: Circuit breaker — skip respawn when circuit is open
-        if current.circuit_open_since.is_some() {
-            if !registry.try_half_open_probe(&current.name) {
-                tracing::debug!(
-                    service = %current.name,
-                    failure_count = current.failure_count,
-                    "health_failure_monitor: circuit open — skipping respawn"
-                );
-                continue;
-            }
-            tracing::info!(
-                service = %current.name,
-                "health_failure_monitor: circuit half-open — attempting probe"
-            );
+        if crate::spawn::is_port_bound(current.port).await {
+            crate::spawn::kill_port_listeners(current.port).await;
         }
-
-        // Respawn under the same lock as ensure_ready (one spawn authority).
-        let Ok(_spawning) = spawn_lock(&current.name).try_lock_owned() else {
-            continue;
-        };
-
+        registry.apply_event(&current.name, TierEvent::HealthFailedStopped);
         tracing::warn!(
             service = %current.name,
             port = current.port,
             failure_count = current.failure_count,
-            tier = ?current.tier,
-            "health_failure_monitor: consecutive failures exceeded threshold — respawning"
+            "health_failure_monitor: service failed health — stopped, left Cold for the next request (no respawn)"
         );
-
-        // Wedged-service eviction: at this point every respawn gate has
-        // passed (failure threshold, duration gate, startup grace,
-        // circuit breaker) and the service is confirmed unhealthy. If
-        // its port is STILL bound, the process is wedged — alive enough
-        // to hold the socket, dead enough to fail health checks. launchd
-        // won't restart it and spawn refuses a bound port, so without
-        // eviction this is a permanent outage (observed: context-
-        // management-service wedged for 1.5 days, 2026-08-28).
-        if crate::spawn::is_port_bound(current.port).await {
-            let killed = crate::spawn::kill_port_listeners(current.port).await;
-            tracing::warn!(
-                service = %current.name,
-                port = current.port,
-                killed = killed,
-                "health_failure_monitor: evicted wedged listener before respawn"
-            );
-            // Give the OS a moment to release the socket.
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-
-        match crate::spawn::spawn_service_and_promote(
-            &current,
-            deployment_mode,
-            registry,
-        )
-        .await
-        {
-            Ok(pid) => {
-                tracing::info!(
-                    service = %current.name,
-                    pid = pid,
-                    "health_failure_monitor: service respawned and promoted to Hot"
-                );
-                registry.update_health(&current.name, HealthState::Healthy);
-                registry.close_circuit(&current.name);
-            }
-            Err(e) => {
-                tracing::error!(
-                    service = %current.name,
-                    error = %e,
-                    "health_failure_monitor: respawn failed — will retry next interval"
-                );
-            }
-        }
     }
 
     // D-8: Per-cycle grouped failure log
