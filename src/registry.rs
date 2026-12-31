@@ -429,13 +429,6 @@ impl ServiceRegistry {
         }
     }
 
-    pub fn open_circuit(&self, name: &str) {
-        let mut entries = self.entries.write().unwrap();
-        if let Some(entry) = entries.get_mut(name) {
-            entry.circuit_open_since = Some(Instant::now());
-        }
-    }
-
     pub fn close_circuit(&self, name: &str) {
         let mut entries = self.entries.write().unwrap();
         if let Some(entry) = entries.get_mut(name) {

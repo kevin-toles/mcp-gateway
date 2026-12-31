@@ -18,7 +18,7 @@ pub const IDLE_CHECK_INTERVAL_SECS: u64 = 60;  // check every 1 minute
 // Cold = stopped for Native services: the shim terminates the listener so an
 // idle service releases its memory. Auto (launchd KeepAlive) services are only
 // re-labelled — launchd owns their process. Re-promotion Cold→Hot happens on
-// the next request via POST /activity (ensure_running_after_activity respawns).
+// the next request via POST /activity (ensure_running_after_activity starts it).
 
 pub const WARM_IDLE_TIMEOUT_SECS: u64 = 600;  // 10 minutes
 
@@ -43,23 +43,21 @@ pub const DEFAULT_HEALTH_KILL_GRACE_SECS: u64 = 120;
 
 pub const COLD_PROMOTION_WINDOW_SECS: u64 = 600; // 10 minutes
 
-// ── Health-Failure Respawn ───────────────────────────────────────────────────
-// Background loop that polls all registry services and respawns any that have
-// accumulated consecutive health-check failures, regardless of how they were
-// killed (direct kill -9, abrupt shutdown, crashed process, etc.).
-//
-// This closes the H/W/C gap where a service killed outside the shim proxy path
-// (direct call, external trigger) had no auto-restart path — the idle monitor
-// only demotes tiers, and the shim connection handler only respawns mcp-gateway.
-// All other services now get the same auto-restart guarantee.
+// ── Health-Failure Monitor ───────────────────────────────────────────────────
+// Background loop that polls all registry services and counts consecutive
+// health-check failures, however the service went down (kill -9, abrupt
+// shutdown, crash, wedged listener). A Native service past the threshold, the
+// duration gate and the holds is stopped and left Cold — never respawned
+// (ETDI-1.0.4317): valid requests drive lifecycle transitions, so the next real
+// request starts it through `ensure_ready`. launchd restarts Auto services.
 
 pub const HEALTH_CHECK_INTERVAL_SECS: u64 = 15;
 pub const HEALTH_FAILURE_RESPAWN_THRESHOLD: u32 = 2;
 
-/// D-8: Consecutive failures must persist for this long before respawn action.
+/// D-8: Consecutive failures must persist for this long before the monitor stops a service.
 pub const FAILURE_DURATION_GATE_SECS: u64 = 60;
 
-/// D-8: Suppress respawn during the first N seconds after monitor startup.
+/// D-8: Suppress health-failure stops during the first N seconds after monitor startup.
 pub const STARTUP_GRACE_PERIOD_SECS: u64 = 120;
 
 #[derive(Debug)]
@@ -686,7 +684,7 @@ pub async fn health_failure_monitor(
     loop {
         interval.tick().await;
 
-        // D-8: Suppress respawn during startup grace period
+        // D-8: Suppress health-failure stops during the startup grace period
         let in_grace = started_at.elapsed().as_secs() < STARTUP_GRACE_PERIOD_SECS;
 
         health_failure_pass(&registry, &deployment_mode, in_grace).await;
@@ -724,7 +722,7 @@ pub(crate) async fn health_failure_pass(
     }
 
     // Fleet-wide guard: when most services fail together the cause is shared
-    // (network, disk, a common dependency) — stopping or respawning them would
+    // (network, disk, a common dependency) — stopping them would
     // only widen the outage. Failures are still counted; no action is taken.
     let checked: Vec<bool> = probed
         .iter()
@@ -736,7 +734,7 @@ pub(crate) async fn health_failure_pass(
         tracing::error!(
             failing = checked.iter().filter(|h| !**h).count(),
             checked = checked.len(),
-            "health_failure_monitor: shared outage suspected — no stop/respawn this pass"
+            "health_failure_monitor: shared outage suspected — no stop this pass"
         );
     }
 
@@ -745,13 +743,13 @@ pub(crate) async fn health_failure_pass(
 
         // Every service is checked; a Cold Native service was stopped on
         // purpose, so being down is its expected state — not an outage to
-        // count, demote, or respawn. A real request re-spawns it.
+        // count, demote, or stop. A real request starts it again.
         if !is_healthy && down_is_expected(&entry) {
             continue;
         }
 
         // Option A single flight: a spawn holding this service's lock is still
-        // starting it — not an outage to count, demote, or respawn over.
+        // starting it — not an outage to count, demote, or stop over.
         if !is_healthy && spawn_in_flight(&entry.name) {
             continue;
         }
@@ -796,23 +794,23 @@ pub(crate) async fn health_failure_pass(
                 tracing::debug!(
                     service = %current.name,
                     failure_count = current.failure_count,
-                    "health_failure_monitor: within duration gate — deferring respawn"
+                    "health_failure_monitor: within duration gate — deferring stop"
                 );
                 continue;
             }
         }
 
-        // D-8: Startup grace — suppress respawn while shim is still booting
+        // D-8: Startup grace — no stop while the shim is still booting
         if in_grace {
             tracing::debug!(
                 service = %current.name,
-                "health_failure_monitor: within startup grace period — deferring respawn"
+                "health_failure_monitor: within startup grace period — deferring stop"
             );
             continue;
         }
 
         // KeepAlive services (Auto runtime) are restarted by launchd,
-        // not by us. Skip the respawn but still track health state.
+        // not by us. Never stopped here; health state is still tracked.
         if matches!(current.runtime, ServiceRuntime::Auto) {
             tracing::info!(
                 service = %current.name,
