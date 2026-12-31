@@ -3755,4 +3755,81 @@ llamacpp:requests_processing 0\n";
         assert!(!spawned, "a service the reaper moved to Cold must not be respawned by the monitor");
         assert_eq!(registry.get("reaped-svc").unwrap().tier, ActivationTier::Cold, "it stays Cold for the next real request");
     }
+
+    // ── ETDI-1.0.4429: pin the .4315 re-check — a service moved to Cold mid-pass is not stopped ──
+    // f-5 mutation A (dropping .4315's down_is_expected(&current) re-check) survived test_4314 at 6cef292: with
+    // .4317 the stop's apply_event is a no-op on Cold, so the tier outcome is the same. What the re-check still
+    // prevents is the stop's side effects: killing whatever listens on the service port and the false WARN
+    // "failed health — stopped". This pins both: a service at the threshold that the reaper moved Warm→Cold
+    // between the probe and the decision keeps its listener, and the pass logs no stop.
+    #[derive(Clone)]
+    struct LogBuf(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_4429_service_moved_cold_mid_pass_is_not_stopped_or_logged() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (port, mut listener) = spawn_listener().await; // a listener still on the service port
+        let registry = Arc::new(ServiceRegistry::new());
+        let mut entry = native_entry("moved-cold-svc", port, "true".to_string());
+        entry.tier = ActivationTier::Warm;
+        entry.last_request = Some(Instant::now());
+        entry.failure_count = HEALTH_FAILURE_RESPAWN_THRESHOLD;
+        entry.first_failure_at = Instant::now().checked_sub(Duration::from_secs(FAILURE_DURATION_GATE_SECS + 60));
+        let health = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        entry.health_port = health.local_addr().unwrap().port();
+        registry.register(entry);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (reg2, hits2) = (registry.clone(), hits.clone());
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = health.accept().await else { return };
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                if hits2.fetch_add(1, Ordering::SeqCst) == 0 {
+                    reg2.apply_event("moved-cold-svc", TierEvent::IdleTimeout); // the reaper, between probe and decision
+                }
+                let _ = sock
+                    .write_all(b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        let logs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = LogBuf(logs.clone());
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(move || sink.clone())
+            .finish();
+        {
+            let _guard = tracing::subscriber::set_default(subscriber);
+            health_failure_pass(&registry, "hybrid", false).await;
+        }
+        // A kill (SIGTERM/SIGKILL) lands asynchronously: give the listener up to 1 s to exit before judging.
+        let mut survived = true;
+        for _ in 0..10 {
+            if !matches!(listener.try_wait(), Ok(None)) {
+                survived = false;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let still_bound = crate::spawn::is_port_bound(port).await;
+        let _ = listener.kill().await;
+        server.abort();
+        let text = String::from_utf8_lossy(&logs.lock().unwrap()).to_string();
+
+        assert!(hits.load(Ordering::SeqCst) >= 1, "the pass must have probed the service");
+        assert_eq!(registry.get("moved-cold-svc").unwrap().tier, ActivationTier::Cold, "it stays Cold");
+        assert!(survived && still_bound, "a service that went Cold mid-pass must not have its listener killed");
+        assert!(!text.contains("failed health — stopped"), "no stop may be logged for it; logs:\n{text}");
+    }
 }
